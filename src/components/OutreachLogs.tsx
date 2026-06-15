@@ -76,49 +76,51 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
     <div className="space-y-6" id="logs-container">
       
       {/* Header and Controls */}
-      <div className="bg-neutral-900 border border-neutral-800 p-6 rounded-xl flex flex-col md:flex-row gap-4 justify-between items-center">
+      <div className="bg-neutral-900 border border-neutral-800 p-4 sm:p-6 rounded-xl flex flex-col sm:flex-row gap-4 justify-between items-stretch sm:items-center w-full">
         <div>
-          <div className="flex items-center gap-3">
-            <h2 className="text-2xl font-bold text-white">Outreach Logs</h2>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <h2 className="text-xl sm:text-2xl font-bold text-white">Outreach Logs</h2>
             <span className="text-xs bg-red-500/10 text-red-500 border border-red-500/20 px-2.5 py-1 rounded font-medium">
               {logs.length} Total
             </span>
           </div>
-          <p className="text-sm text-neutral-400 mt-1">Real-time receipt diagnostics for past outreach sessions.</p>
+          <p className="text-xs sm:text-sm text-neutral-400 mt-1">Real-time receipt diagnostics for past outreach sessions.</p>
         </div>
 
-        <div className="flex gap-2 items-center">
+        <div className="flex flex-wrap gap-2 items-center justify-start sm:justify-end w-full sm:w-auto">
             <button
             onClick={handleRefresh}
             disabled={isRefreshing}
-            className="flex items-center justify-center gap-2 px-4 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-sm font-medium transition-colors cursor-pointer hover:border-neutral-500 hover:text-white text-neutral-400"
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-sm font-medium transition-colors cursor-pointer hover:border-neutral-500 hover:text-white text-neutral-400 shrink-0"
             >
             <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
             </button>
             {confirmClear ? (
-              <div className="flex gap-1.5 items-center bg-neutral-950 border border-neutral-800 p-1 rounded-lg animate-fadeIn">
-                <span className="text-xs text-red-500 font-mono px-2">Permanently delete ALL logs?</span>
-                <button
-                  onClick={handleClear}
-                  disabled={isClearing}
-                  className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-md text-xs font-semibold cursor-pointer transition-colors"
-                >
-                  {isClearing ? 'Clearing...' : 'Yes, delete'}
-                </button>
-                <button
-                  onClick={() => setConfirmClear(false)}
-                  disabled={isClearing}
-                  className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 rounded-md text-xs font-semibold cursor-pointer transition-all"
-                >
-                  Cancel
-                </button>
+              <div className="flex flex-wrap gap-1.5 items-center bg-neutral-950 border border-neutral-800 p-1 rounded-lg animate-fadeIn w-full sm:w-auto justify-between sm:justify-start">
+                <span className="text-[11px] text-red-500 font-mono px-2">Delete ALL logs?</span>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={handleClear}
+                    disabled={isClearing}
+                    className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-md text-xs font-semibold cursor-pointer transition-colors"
+                  >
+                    {isClearing ? 'Clearing...' : 'Yes, delete'}
+                  </button>
+                  <button
+                    onClick={() => setConfirmClear(false)}
+                    disabled={isClearing}
+                    className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 rounded-md text-xs font-semibold cursor-pointer transition-all"
+                  >
+                    Cancel
+                  </button>
+                </div>
               </div>
             ) : (
               <button
               id="clear-logs-btn"
               onClick={() => setConfirmClear(true)}
               disabled={isClearing || logs.length === 0}
-              className={`flex items-center justify-center gap-2 px-4 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+              className={`flex items-center justify-center gap-2 px-4 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-sm font-medium transition-colors cursor-pointer shrink-0 ${
                   logs.length === 0 
                   ? 'opacity-50 cursor-not-allowed' 
                   : 'hover:border-red-500/50 hover:text-red-500 text-neutral-400'
@@ -131,8 +133,8 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
       </div>
 
       {/* Filters */}
-      <div className="bg-neutral-900 border border-neutral-800 p-4 rounded-xl flex flex-col md:flex-row gap-4 justify-between items-center">
-        <div className="relative w-full md:w-96">
+      <div className="bg-neutral-900 border border-neutral-800 p-4 rounded-xl flex flex-col sm:flex-row gap-4 justify-between items-stretch sm:items-center">
+        <div className="relative w-full sm:w-64 md:w-96">
           <input 
             type="text" 
             placeholder="Search logs..."
@@ -143,7 +145,7 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
           <Search className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
         </div>
 
-        <div className="flex gap-2 w-full md:w-auto overflow-x-auto">
+        <div className="flex gap-2 w-full sm:w-auto overflow-x-auto scrollbar-none pb-0.5 sm:pb-0">
           {(['all', 'success', 'failed'] as const).map((status) => (
             <button
               key={status}
@@ -161,34 +163,42 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
       </div>
 
       {/* Table */}
-      <div className="bg-neutral-900 border border-neutral-800 rounded-xl overflow-hidden" id="logs-table-card">
-        <table className="w-full text-left text-sm text-neutral-400">
+      <div className="bg-neutral-900 border border-neutral-800 rounded-xl overflow-x-auto" id="logs-table-card">
+        <table className="w-full text-left text-sm text-neutral-400 min-w-[700px]">
           <thead>
             <tr className="border-b border-neutral-800 text-xs font-medium text-neutral-400 bg-neutral-900/50">
-              <th className="p-4">RECIPIENT</th>
-              <th className="p-4">SUBJECT / ERROR</th>
-              <th className="p-4">CAMPAIGN</th>
-              <th className="p-4">TIME</th>
-              <th className="p-4 text-right">STATUS</th>
+              <th className="p-4 min-w-[180px]">RECIPIENT</th>
+              <th className="p-4 min-w-[240px]">SUBJECT / ERROR</th>
+              <th className="p-4 min-w-[120px]">CAMPAIGN</th>
+              <th className="p-4 min-w-[150px]">TIME</th>
+              <th className="p-4 min-w-[100px] text-right">STATUS</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-800">
             {filteredLogs.length > 0 ? (
               filteredLogs.map(log => (
                 <tr key={log.id} className="hover:bg-neutral-800/50 transition-colors">
-                  <td className="p-4 flex items-center gap-2 text-white font-medium">
-                    <Mail className="w-4 h-4 text-neutral-500" />
-                    {log.recipient}
+                  <td className="p-4 flex items-center gap-2 text-white font-medium max-w-[240px]">
+                    <Mail className="w-4 h-4 text-neutral-500 shrink-0" />
+                    <span className="truncate" title={log.recipient}>{log.recipient}</span>
                   </td>
                   <td className="p-4">
-                    <span className="text-neutral-300 block truncate max-w-sm">{log.subject}</span>
-                    {log.error && <span className="text-xs text-red-500 italic block mt-1">🚨 {log.error}</span>}
+                    <span className="text-neutral-300 block truncate max-w-[240px] sm:max-w-xs md:max-w-md" title={log.subject}>
+                      {log.subject}
+                    </span>
+                    {log.error && (
+                      <span className="text-xs text-red-500 italic block mt-1 whitespace-normal break-words max-w-[320px]">
+                        🚨 {log.error}
+                      </span>
+                    )}
                   </td>
-                  <td className="p-4 text-xs">{log.campaignName || 'Manual'}</td>
-                  <td className="p-4 text-neutral-500 text-xs">
+                  <td className="p-4 text-xs truncate max-w-[150px]" title={log.campaignName || 'Manual'}>
+                    {log.campaignName || 'Manual'}
+                  </td>
+                  <td className="p-4 text-neutral-500 text-xs whitespace-nowrap">
                     {new Date(log.timestamp).toLocaleString()}
                   </td>
-                  <td className="p-4 text-right">
+                  <td className="p-4 text-right whitespace-nowrap">
                     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium border ${
                       log.status === 'success' ? 'bg-green-500/10 text-green-500 border-green-500/20' : 'bg-red-500/10 text-red-500 border-red-500/20'
                     }`}>

@@ -222,6 +222,23 @@ app.delete("/api/smtp-config/:id", (req, res) => {
   res.json({ status: "ok", profiles: db.profiles, logs: db.logs });
 });
 
+// Clear all verification logs
+app.delete("/api/smtp-logs", (req, res) => {
+  const db = getLocalDB();
+  db.logs = [];
+  const activityLog = {
+    id: "log-" + Date.now(),
+    timestamp: new Date().toISOString(),
+    gmailAddress: "System",
+    action: "Clear History",
+    status: "Success" as const,
+    details: `Cleaned and cleared the server-side verification activity log history.`
+  };
+  db.logs.push(activityLog);
+  saveLocalDB(db);
+  res.json({ status: "ok", profiles: db.profiles, logs: db.logs });
+});
+
 // Real server-side SMTP Verification utilizing Nodemailer
 app.post("/api/verify-smtp", async (req, res) => {
   const { 

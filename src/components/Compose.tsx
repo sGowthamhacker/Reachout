@@ -331,7 +331,7 @@ export default function Compose({
                 <h3 className="text-lg font-title font-bold text-white">Sequential Dispatch Active</h3>
               </div>
               <p className="text-xs text-zinc-400 mt-1">
-                Campaign: <strong className="text-zinc-200">{campaignName}</strong> | Dispatching with Redline core engine.
+                Campaign: <strong className="text-zinc-200">{campaignName}</strong> | Dispatching with CampSec core engine.
               </p>
             </div>
             

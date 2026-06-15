@@ -44,3 +44,353 @@ body {
   font-family: var(--font-sans);
 }
 
+/* --------------------------------------------------------------------
+   LIGHT THEME SUPPORT OVERRIDES (High contrast, modern Slate)
+   -------------------------------------------------------------------- */
+
+/* Smooth color transitions for dynamic UI shifts */
+#app-root-layout,
+#app-sidebar,
+header,
+main,
+footer,
+div,
+aside,
+section,
+button,
+span,
+p,
+h1,
+h2,
+h3,
+h4,
+a,
+input,
+textarea,
+tbody,
+tr,
+td,
+th {
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: 250ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+#app-root-layout.theme-light {
+  background-color: #f8fafc !important; /* slate-50 */
+  color: #334155 !important; /* slate-700 */
+}
+
+#app-root-layout.theme-light body {
+  background-color: #f8fafc !important;
+  color: #334155 !important;
+}
+
+/* Base Top Navigation Bar Header */
+#app-root-layout.theme-light > header {
+  background-color: #ffffff !important;
+  border-color: #e2e8f0 !important;
+}
+
+/* Inner dashboard headers - must remain transparent */
+#app-root-layout.theme-light #app-global-header {
+  background-color: transparent !important;
+  border-color: #e2e8f0 !important;
+}
+
+#app-root-layout.theme-light #app-sidebar {
+  background-color: #ffffff !important;
+  border-color: #e2e8f0 !important;
+}
+
+#app-root-layout.theme-light #app-sidebar [class*="bg-neutral-800"] {
+  background-color: #f1f5f9 !important; /* slate-100 */
+  border-color: #e2e8f0 !important;
+}
+
+/* Robust Attribute Selectors to catch all solid dark backgrounds and convert to beautiful, clean white boxes */
+#app-root-layout.theme-light [class*="bg-neutral-900"],
+#app-root-layout.theme-light [class*="bg-zinc-900"],
+#app-root-layout.theme-light [class*="bg-[#111111]"],
+#app-root-layout.theme-light [class*="bg-[#0a0a0a]"],
+#app-root-layout.theme-light [class*="bg-[#0d0e11]"] {
+  background-color: #ffffff !important;
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 4px 6px -2px rgba(0, 0, 0, 0.02) !important;
+}
+
+/* Soft inline panel/input/code blocks shaded backgrounds */
+#app-root-layout.theme-light [class*="bg-neutral-950"],
+#app-root-layout.theme-light [class*="bg-zinc-950"],
+#app-root-layout.theme-light [class*="bg-black"],
+#app-root-layout.theme-light [class*="bg-[#1c1c1c]"],
+#app-root-layout.theme-light [class*="bg-[#1a1a1a]"] {
+  background-color: #f1f5f9 !important; /* slate-100 */
+}
+
+/* Mid-grey elements (inactive tags, inline containers, mid-shaded badges) */
+#app-root-layout.theme-light [class*="bg-neutral-800"],
+#app-root-layout.theme-light [class*="bg-zinc-800"],
+#app-root-layout.theme-light [class*="bg-neutral-850"] {
+  background-color: #e2e8f0 !important; /* slate-200 */
+}
+
+#app-root-layout.theme-light [class*="bg-neutral-700"],
+#app-root-layout.theme-light [class*="bg-zinc-700"] {
+  background-color: #cbd5e1 !important; /* slate-300 */
+}
+
+/* Borders mappings (To slate-200) */
+#app-root-layout.theme-light [class*="border-neutral-8"],
+#app-root-layout.theme-light [class*="border-neutral-7"],
+#app-root-layout.theme-light [class*="border-zinc-8"],
+#app-root-layout.theme-light [class*="border-zinc-7"],
+#app-root-layout.theme-light [class*="border-[#1"],
+#app-root-layout.theme-light [class*="border-[#0"] {
+  border-color: #e2e8f0 !important; /* slate-200 */
+}
+
+#app-root-layout.theme-light .border-neutral-700,
+#app-root-layout.theme-light .border-neutral-750 {
+  border-color: #cbd5e1 !important; /* slate-300 */
+}
+
+#app-root-layout.theme-light .divide-neutral-800 > :not([hidden]) ~ :not([hidden]),
+#app-root-layout.theme-light .divide-neutral-850 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e2e8f0 !important;
+}
+
+/* Headings & strong tag contrast mapping (slate-900) */
+#app-root-layout.theme-light h1,
+#app-root-layout.theme-light h2,
+#app-root-layout.theme-light h3,
+#app-root-layout.theme-light h4,
+#app-root-layout.theme-light h5,
+#app-root-layout.theme-light h6,
+#app-root-layout.theme-light strong,
+#app-root-layout.theme-light th {
+  color: #0f172a !important; /* slate-900 */
+}
+
+/* General grey text mapping */
+#app-root-layout.theme-light .text-white,
+#app-root-layout.theme-light [class*="text-zinc-100"],
+#app-root-layout.theme-light [class*="text-zinc-200"],
+#app-root-layout.theme-light [class*="text-neutral-100"],
+#app-root-layout.theme-light [class*="text-neutral-200"],
+#app-root-layout.theme-light [class*="text-gray-100"],
+#app-root-layout.theme-light [class*="text-gray-200"] {
+  color: #0f172a !important; /* slate-900 */
+}
+
+#app-root-layout.theme-light p,
+#app-root-layout.theme-light span,
+#app-root-layout.theme-light label,
+#app-root-layout.theme-light td,
+#app-root-layout.theme-light [class*="text-zinc-300"],
+#app-root-layout.theme-light [class*="text-neutral-300"],
+#app-root-layout.theme-light [class*="text-gray-300"] {
+  color: #334155 !important; /* slate-700 */
+}
+
+#app-root-layout.theme-light [class*="text-neutral-400"],
+#app-root-layout.theme-light [class*="text-gray-400"],
+#app-root-layout.theme-light [class*="text-zinc-305"],
+#app-root-layout.theme-light [class*="text-zinc-300"] {
+  color: #475569 !important; /* slate-600 */
+}
+
+#app-root-layout.theme-light [class*="text-neutral-500"],
+#app-root-layout.theme-light [class*="text-gray-500"],
+#app-root-layout.theme-light [class*="text-zinc-400"] {
+  color: #64748b !important; /* slate-500 */
+}
+
+#app-root-layout.theme-light [class*="text-neutral-600"],
+#app-root-layout.theme-light [class*="text-gray-600"] {
+  color: #94a3b8 !important; /* slate-400 */
+}
+
+/* Interactive Hover States & Color Reversals */
+#app-root-layout.theme-light [class*="hover:text-white"]:hover,
+#app-root-layout.theme-light [class*="hover:text-neutral-"]:hover,
+#app-root-layout.theme-light [class*="hover:text-gray-"]:hover,
+#app-root-layout.theme-light [class*="hover:text-zinc-"]:hover {
+  color: #0f172a !important; /* slate-900 */
+}
+
+#app-root-layout.theme-light .group:hover [class*="group-hover:text-white"],
+#app-root-layout.theme-light .group:hover [class*="group-hover:text-neutral-"],
+#app-root-layout.theme-light .group:hover [class*="group-hover:text-gray-"],
+#app-root-layout.theme-light .group:hover [class*="group-hover:text-zinc-"] {
+  color: #0f172a !important; /* slate-900 */
+}
+
+#app-root-layout.theme-light [class*="hover:bg-neutral-8"]:hover,
+#app-root-layout.theme-light [class*="hover:bg-neutral-9"]:hover,
+#app-root-layout.theme-light [class*="hover:bg-zinc-8"]:hover,
+#app-root-layout.theme-light [class*="hover:bg-zinc-9"]:hover,
+#app-root-layout.theme-light [class*="hover:bg-[#"]:hover,
+#app-root-layout.theme-light [class*="hover:bg-black"]:hover {
+  background-color: #f1f5f9 !important; /* slate-100 */
+}
+
+/* Forms & inputs fields overrides */
+#app-root-layout.theme-light input,
+#app-root-layout.theme-light textarea,
+#app-root-layout.theme-light select {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+#app-root-layout.theme-light input::placeholder,
+#app-root-layout.theme-light textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+#app-root-layout.theme-light input:focus,
+#app-root-layout.theme-light textarea:focus {
+  border-color: #ef4444 !important;
+}
+
+/* Scrollbars overrides */
+#app-root-layout.theme-light ::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+
+#app-root-layout.theme-light ::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+}
+
+#app-root-layout.theme-light ::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+#app-root-layout.theme-light .shadow-2xl {
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.05), 0 10px 10px -5px rgba(0, 0, 0, 0.02) !important;
+}
+
+/* Table rows styling */
+#app-root-layout.theme-light tr:hover {
+  background-color: #f8fafc !important;
+}
+
+#app-root-layout.theme-light th {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+/* Primary actions button color reversals (White-accent buttons turn into handsome Charcoal buttons) */
+#app-root-layout.theme-light .bg-white.text-black {
+  background-color: #0f172a !important;
+  color: #ffffff !important;
+}
+
+#app-root-layout.theme-light .bg-white.text-black:hover,
+#app-root-layout.theme-light .hover\:bg-neutral-200:hover {
+  background-color: #1e293b !important;
+  color: #ffffff !important;
+}
+
+/* Solid high-vibrancy colored buttons (Ensure they always keep white text & white icons) */
+#app-root-layout.theme-light .bg-red-600,
+#app-root-layout.theme-light .bg-red-700,
+#app-root-layout.theme-light .bg-emerald-600,
+#app-root-layout.theme-light .bg-emerald-700,
+#app-root-layout.theme-light .bg-green-600,
+#app-root-layout.theme-light .bg-green-700,
+#app-root-layout.theme-light .bg-blue-600,
+#app-root-layout.theme-light .bg-blue-700 {
+  color: #ffffff !important;
+}
+
+#app-root-layout.theme-light .bg-red-600 *,
+#app-root-layout.theme-light .bg-red-700 *,
+#app-root-layout.theme-light .bg-emerald-600 *,
+#app-root-layout.theme-light .bg-emerald-700 *,
+#app-root-layout.theme-light .bg-green-600 *,
+#app-root-layout.theme-light .bg-green-700 *,
+#app-root-layout.theme-light .bg-blue-600 *,
+#app-root-layout.theme-light .bg-blue-700 * {
+  color: #ffffff !important;
+}
+
+/* Progress bar dynamic handlers */
+#app-root-layout.theme-light .bg-white.h-full {
+  background-color: #0f172a !important; /* dynamic slate filler */
+}
+
+/* Semantic Badges Color Tuning & Map Ranges */
+
+/* Red Semantic */
+#app-root-layout.theme-light [class*="bg-red-500\/10"],
+#app-root-layout.theme-light [class*="bg-red-950\/10"],
+#app-root-layout.theme-light [class*="bg-red-950\/40"],
+#app-root-layout.theme-light [class*="bg-red-900\/20"],
+#app-root-layout.theme-light [class*="bg-red-900\/10"] {
+  background-color: #fef2f2 !important; /* red-50 */
+  border-color: #fed7d7 !important;    /* red-200 */
+}
+
+#app-root-layout.theme-light .text-red-500,
+#app-root-layout.theme-light .text-red-400,
+#app-root-layout.theme-light .text-red-300,
+#app-root-layout.theme-light [class*="text-red-"] {
+  color: #dc2626 !important; /* red-600 */
+}
+
+/* Green Semantic */
+#app-root-layout.theme-light [class*="bg-green-500\/10"],
+#app-root-layout.theme-light [class*="bg-emerald-500\/10"],
+#app-root-layout.theme-light [class*="bg-emerald-950\/20"],
+#app-root-layout.theme-light [class*="bg-emerald-950\/25"],
+#app-root-layout.theme-light [class*="bg-emerald-950\/40"],
+#app-root-layout.theme-light [class*="bg-emerald-900\/20"],
+#app-root-layout.theme-light [class*="bg-emerald-900\/10"] {
+  background-color: #ecfdf5 !important; /* emerald-50 */
+  border-color: #a7f3d0 !important;    /* emerald-200 */
+}
+
+#app-root-layout.theme-light .text-green-500,
+#app-root-layout.theme-light .text-emerald-500,
+#app-root-layout.theme-light .text-emerald-400,
+#app-root-layout.theme-light .text-emerald-300,
+#app-root-layout.theme-light [class*="text-green-"],
+#app-root-layout.theme-light [class*="text-emerald-"] {
+  color: #059669 !important; /* emerald-600 */
+}
+
+/* Yellow Semantic */
+#app-root-layout.theme-light [class*="bg-yellow-500\/10"],
+#app-root-layout.theme-light [class*="bg-amber-500\/10"],
+#app-root-layout.theme-light [class*="bg-amber-950\/20"],
+#app-root-layout.theme-light [class*="bg-amber-950\/10"] {
+  background-color: #fdfbeb !important; /* amber-50 */
+  border-color: #fde68a !important;    /* amber-200 */
+}
+
+#app-root-layout.theme-light .text-yellow-500,
+#app-root-layout.theme-light .text-amber-500,
+#app-root-layout.theme-light .text-amber-400,
+#app-root-layout.theme-light [class*="text-yellow-"],
+#app-root-layout.theme-light [class*="text-amber-"] {
+  color: #b45309 !important; /* amber-700 */
+}
+
+/* Blue Semantic */
+#app-root-layout.theme-light [class*="bg-blue-500\/10"],
+#app-root-layout.theme-light [class*="bg-blue-950\/20"] {
+  background-color: #eff6ff !important; /* blue-50 */
+  border-color: #bfdbfe !important;    /* blue-200 */
+}
+
+#app-root-layout.theme-light .text-blue-500,
+#app-root-layout.theme-light .text-blue-400,
+#app-root-layout.theme-light [class*="text-blue-"] {
+  color: #2563eb !important; /* blue-600 */
+}
+
+#app-root-layout.theme-light #nav-compose span.text-red-500 {
+  background-color: rgba(239, 68, 68, 0.1) !important;
+  color: #ef4444 !important;
+}

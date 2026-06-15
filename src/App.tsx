@@ -27,11 +27,30 @@ import {
   Menu,
   X,
   Settings,
-  LayoutDashboard
+  LayoutDashboard,
+  Send
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 export default function App() {
+  // Theme state for Dark vs Light Mode
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    if (typeof window !== 'undefined') {
+      return (localStorage.getItem('theme') as 'dark' | 'light') || 'dark';
+    }
+    return 'dark';
+  });
+
+  const toggleTheme = () => {
+    setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('theme', theme);
+    }
+  }, [theme]);
+
   // Navigation states
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => {
@@ -41,6 +60,33 @@ export default function App() {
     return true;
   });
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return window.innerWidth < 768;
+    }
+    return false;
+  });
+
+  // Track viewport changes for mobile responsiveness
+  useEffect(() => {
+    const handleResize = () => {
+      const mobile = window.innerWidth < 768;
+      setIsMobile(mobile);
+      if (mobile) {
+        setIsSidebarOpen(false);
+      } else {
+        setIsSidebarOpen(true);
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', handleResize);
+    }
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('resize', handleResize);
+      }
+    };
+  }, []);
 
   // Core Data sets
   const [smtpSettings, setSmtpSettings] = useState<SMTPSettings>(() => {
@@ -261,9 +307,20 @@ export default function App() {
   };
 
   const addToast = (message: string, type: 'success' | 'error') => {
+    const isDuplicate = toasts.some(t => t.message === message);
+    if (isDuplicate) return;
+
     const id = Math.random().toString(36).substring(7);
-    setToasts(prev => [...prev, { id, message, type }]);
-    setTimeout(() => removeToast(id), 5000);
+    setToasts(prev => {
+      if (prev.some(t => t.message === message)) {
+        return prev;
+      }
+      return [...prev, { id, message, type }];
+    });
+
+    setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 5000);
   };
 
   const removeToast = (id: string) => {
@@ -473,22 +530,51 @@ export default function App() {
       case 'smtp':
         return { title: 'SMTP Gateway Credentials', subtitle: 'Authenticate Secure Sockets and profile settings' };
       default:
-        return { title: 'Redline System Platform', subtitle: 'Outreach campaign console' };
+        return { title: 'CampSec System Platform', subtitle: 'Outreach campaign console' };
     }
   };
 
   const header = renderHeaderDetails();
 
   return (
-    <div className="flex flex-col bg-[#0a0a0a] h-[100dvh] overflow-hidden text-gray-300 antialiased font-sans" id="app-root-layout">
+    <div className={`flex flex-col bg-[#0a0a0a] h-[100dvh] overflow-hidden text-gray-300 antialiased font-sans ${theme === 'light' ? 'theme-light' : 'theme-dark'}`} id="app-root-layout">
       {/* Top Navigation Bar */}
       <header className="h-16 shrink-0 bg-[#111111] border-b border-neutral-800 flex items-center justify-between px-4 sm:px-6 sticky top-0 z-50">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded bg-red-600 flex items-center justify-center text-white font-bold text-lg shadow-sm">
-              R
+            <div className="w-8 h-8 rounded bg-red-600 flex items-center justify-center text-white shadow-sm hover:scale-105 transition-transform duration-200 overflow-hidden relative">
+              <motion.div
+                animate={{
+                  x: [0, 10, -10, 0],
+                  y: [0, -10, 10, 0],
+                  rotate: [0, 360],
+                  opacity: [1, 0.8, 1],
+                }}
+                transition={{
+                  duration: 1.2,
+                  repeat: Infinity,
+                  repeatDelay: 1.8, // 1.2 + 1.8 = 3 sec cycle
+                  ease: "anticipate"
+                }}
+                className="flex items-center justify-center"
+              >
+                <Send className="w-4.5 h-4.5 text-white -rotate-12" />
+              </motion.div>
+              <motion.div
+                className="absolute inset-0 bg-white"
+                initial={{ opacity: 0 }}
+                animate={{
+                  opacity: [0, 0.3, 0],
+                }}
+                transition={{
+                  duration: 3,
+                  repeat: Infinity,
+                  ease: "easeInOut"
+                }}
+                style={{ mixBlendMode: 'overlay' }}
+              />
             </div>
-            <span className="text-white font-bold text-xl tracking-tight">Redline</span>
+            <span className="text-white font-bold text-xl tracking-tight font-title">CampSec</span>
           </div>
           <button 
             onClick={() => setIsSidebarOpen(!isSidebarOpen)}
@@ -578,6 +664,8 @@ export default function App() {
               }} 
               smtpSettings={smtpSettings}
               isConnected={isConnected && smtpSettings.gmailAddress !== 'marketing@redline.io' ? isConnected : true}
+              theme={theme}
+              toggleTheme={toggleTheme}
             />
           </div>
         </div>
@@ -586,7 +674,8 @@ export default function App() {
         <motion.main 
           initial={false}
           animate={{
-            paddingLeft: isSidebarOpen ? '18rem' : '2rem',
+            paddingLeft: isMobile ? '1rem' : (isSidebarOpen ? '18rem' : '2rem'),
+            paddingRight: isMobile ? '1rem' : '2rem',
           }}
           transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
           className="flex-1 w-full overflow-y-auto px-4 sm:px-6 md:px-8 py-6 flex flex-col gap-6 md:gap-8"
@@ -595,8 +684,8 @@ export default function App() {
           {/* Core Global Header bar */}
           <header className="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-neutral-800 pb-5 pt-1 gap-4 shrink-0" id="app-global-header">
             <div>
-              <h1 className="text-xl font-medium text-white flex items-center gap-2">
-                <span className="truncate">{header.title}</span>
+              <h1 className="text-lg md:text-xl font-medium text-white flex flex-wrap items-center gap-2">
+                <span>{header.title}</span>
                 <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-red-500/10 border border-red-500/20 text-red-500 font-bold self-center whitespace-nowrap">
                   v2.1
                 </span>
@@ -669,6 +758,7 @@ export default function App() {
                     onSaveSMTPSettings={handleSaveSMTPSettings}
                     isConnected={isConnected}
                     setIsConnected={setIsConnected}
+                    addToast={addToast}
                   />
                 )}
 
@@ -686,9 +776,9 @@ export default function App() {
           </section>
 
           {/* Global sticky footer banner */}
-          <footer className="text-center py-4 border-t border-neutral-800 text-[10px] text-neutral-500 shrink-0 font-mono flex flex-col md:flex-row justify-between items-center gap-2 mt-8">
-            <span>© 1999–2026 Redline SaaS. Local encryption cached. All rights reserved.</span>
-            <div className="flex gap-4">
+          <footer className="py-4 border-t border-neutral-800 text-[10px] text-neutral-500 shrink-0 font-mono flex flex-col sm:flex-row justify-between items-center gap-3 mt-8">
+            <span className="text-center sm:text-left">© 1999–2026 CampSec SaaS. Local encryption cached. All rights reserved.</span>
+            <div className="flex flex-wrap justify-center gap-x-4 gap-y-1">
               <span>Server protocol: TLSv1.3</span>
               <span>Local data storage: 128-bit key-indexed</span>
             </div>

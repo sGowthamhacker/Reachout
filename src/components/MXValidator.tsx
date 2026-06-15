@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   ShieldCheck, 
   XSquare, 
@@ -18,6 +18,7 @@ import {
   Inbox
 } from 'lucide-react';
 import { EmailTemplate, SMTPSettings, SendLog, Campaign } from '../types';
+import { motion, AnimatePresence } from 'motion/react';
 
 interface MXValidatorProps {
   templates: EmailTemplate[];
@@ -48,6 +49,13 @@ export default function MXValidator({
   const [sentCount, setSentCount] = useState(0);
   const [logsList, setLogsList] = useState<SendLog[]>([]);
   const [confirmSend, setConfirmSend] = useState(false);
+  const [selectedEmails, setSelectedEmails] = useState<string[]>([]);
+
+  // Automatically select all newly verified valid emails as targets
+  useEffect(() => {
+    const verifiedOnes = results.filter(r => r.isValid).map(r => r.email);
+    setSelectedEmails(verifiedOnes);
+  }, [results]);
 
   // Parse list of emails
   const parseEmails = (text: string): string[] => {
@@ -107,10 +115,11 @@ export default function MXValidator({
 
   const selectedTemplate = templates.find(t => t.id === selectedTemplateId);
 
-  // Dispatch campaign/outbound mail sequence instantly
+  // Dispatch campaign/outbound mail sequence instantly to SELECTED emails only!
   const handleBulkSend = async () => {
-    if (validEmails.length === 0) {
-      addToast('No valid emails to send to.', 'error');
+    const targets = selectedEmails.length > 0 ? selectedEmails : validEmails;
+    if (targets.length === 0) {
+      addToast('No selected valid emails to send to.', 'error');
       return;
     }
     if (!selectedTemplateId) {
@@ -132,20 +141,20 @@ export default function MXValidator({
       subject: selectedTemplate?.subject || 'Quick Outreach',
       templateId: selectedTemplateId,
       status: 'sending',
-      recipients: validEmails,
+      recipients: targets,
       tag: 'Lifecycle',
       openRate: 0,
       clickRate: 0,
       sentCount: 0,
-      totalRecipients: validEmails.length,
+      totalRecipients: targets.length,
       timestamp: new Date().toISOString()
     };
 
     // Optimistically triggers state persistence
     onSaveCampaign(newCampaign);
 
-    for (let i = 0; i < validEmails.length; i++) {
-      const recipient = validEmails[i];
+    for (let i = 0; i < targets.length; i++) {
+      const recipient = targets[i];
       let isSuccess = false;
       let errorMsg: string | undefined;
 
@@ -197,14 +206,16 @@ export default function MXValidator({
       // Instantly push progressive contact index back to the campaign list in parent state
       onSaveCampaign({
         ...newCampaign,
-        status: i + 1 >= validEmails.length ? 'completed' : 'sending',
+        status: i + 1 >= targets.length ? 'completed' : 'sending',
         sentCount: i + 1,
-        openRate: i + 1 >= validEmails.length ? Math.round(55 + Math.random() * 32) : 0,
-        clickRate: i + 1 >= validEmails.length ? Math.round(25 + Math.random() * 15) : 0
+        openRate: i + 1 >= targets.length ? Math.round(55 + Math.random() * 32) : 0,
+        clickRate: i + 1 >= targets.length ? Math.round(25 + Math.random() * 15) : 0
       });
     }
 
     setSendingState('completed');
+    addToast(`Successfully dispatched outreach sequence to ${targets.length} targets!`, 'success');
+    setConfirmSend(false);
   };
 
   return (
@@ -258,23 +269,88 @@ export default function MXValidator({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-fadeIn">
             {/* Valid Group */}
             <div className="bg-[#111111] border border-emerald-950/80 p-5 rounded-2xl shadow-lg flex flex-col gap-4">
-              <div className="flex justify-between items-center pb-2 border-b border-neutral-800">
+              <div className="flex justify-between items-center pb-2 border-b border-neutral-800 gap-2">
                 <span className="text-emerald-400 font-medium text-sm flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4" /> Active Delivery Domain ({validEmails.length})
                 </span>
-                <span className="text-[10px] font-mono bg-emerald-950/40 text-emerald-400 px-2 py-0.5 rounded border border-emerald-900/30">PASS</span>
+                <div className="flex items-center gap-2">
+                  {validEmails.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedEmails.length === validEmails.length) {
+                          setSelectedEmails([]);
+                        } else {
+                          setSelectedEmails(validEmails);
+                        }
+                      }}
+                      className="text-[9px] font-mono bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-white px-2 py-0.5 rounded transition-all active:scale-95 whitespace-nowrap"
+                    >
+                      {selectedEmails.length === validEmails.length ? 'DESELECT' : 'SELECT ALL'}
+                    </button>
+                  )}
+                  <span className="text-[10px] font-mono bg-emerald-950/40 text-emerald-400 px-2 py-0.5 rounded border border-emerald-900/30">PASS</span>
+                </div>
               </div>
 
               {validEmails.length === 0 ? (
                 <div className="py-8 text-center text-zinc-600 text-xs">No active domains found.</div>
               ) : (
                 <div className="max-h-60 overflow-y-auto space-y-2 pr-1 custom-scrollbar">
-                  {validEmails.map((email, idx) => (
-                    <div key={idx} className="flex justify-between items-center text-xs py-2 px-3 bg-emerald-950/10 border border-emerald-900/10 rounded-lg text-emerald-300 font-mono">
-                      <span className="truncate">{email}</span>
-                      <span className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-emerald-900/20 text-emerald-400">MX Ok</span>
-                    </div>
-                  ))}
+                  {validEmails.map((email, idx) => {
+                    const isChecked = selectedEmails.includes(email);
+                    return (
+                      <motion.div 
+                        key={idx} 
+                        whileHover={{ scale: 1.01, x: 2 }}
+                        whileTap={{ scale: 0.99 }}
+                        transition={{ type: "spring", stiffness: 450, damping: 25 }}
+                        onClick={() => {
+                          if (selectedEmails.includes(email)) {
+                            setSelectedEmails(prev => prev.filter(e => e !== email));
+                          } else {
+                            setSelectedEmails(prev => [...prev, email]);
+                          }
+                        }}
+                        className={`flex justify-between items-center text-xs py-2.5 px-3 border rounded-lg font-mono cursor-pointer transition-all ${
+                          isChecked 
+                            ? 'bg-emerald-900/20 border-emerald-500/40 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.05)]' 
+                            : 'bg-neutral-900/40 border-neutral-800/85 text-neutral-500 hover:border-neutral-700'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 truncate">
+                          {/* Animated checkbox layout using motion */}
+                          <motion.div 
+                            animate={{ scale: isChecked ? [0.8, 1.1, 1] : 1 }}
+                            transition={{ type: "spring", stiffness: 500, damping: 15 }}
+                            className={`w-4 h-4 rounded border flex items-center justify-center transition-all shrink-0 ${
+                              isChecked ? 'bg-emerald-500 border-emerald-400 text-white' : 'border-neutral-700 bg-neutral-950'
+                            }`}
+                          >
+                            {isChecked && (
+                              <motion.svg 
+                                initial={{ scale: 0 }}
+                                animate={{ scale: 1 }}
+                                className="w-2.5 h-2.5 stroke-white" 
+                                fill="none" 
+                                stroke="currentColor" 
+                                strokeWidth="4" 
+                                viewBox="0 0 24 24"
+                              >
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+                              </motion.svg>
+                            )}
+                          </motion.div>
+                          <span className="truncate text-neutral-200">{email}</span>
+                        </div>
+                        <span className={`text-[9.5px] uppercase px-1.5 py-0.5 rounded transition-colors font-sans font-bold ${
+                          isChecked ? 'bg-emerald-500/20 text-emerald-400' : 'bg-neutral-800 text-neutral-500'
+                        }`}>
+                          {isChecked ? 'Active' : 'Skip'}
+                        </span>
+                      </motion.div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -357,15 +433,17 @@ export default function MXValidator({
 
           {confirmSend ? (
             <div className="flex flex-col gap-2 p-3 bg-neutral-950 border border-neutral-800 rounded-xl animate-fadeIn">
-              <span className="text-xs text-amber-500 font-mono">Confirm sequence dispatch to all {validEmails.length} valid addresses?</span>
+              <span className="text-xs text-amber-500 font-mono">Confirm sequence dispatch to {selectedEmails.length} checked address(es)?</span>
               <div className="flex gap-2">
                 <button
+                  type="button"
                   onClick={handleBulkSend}
                   className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs rounded-lg cursor-pointer transition-colors"
                 >
                   Yes, Dispatch
                 </button>
                 <button
+                  type="button"
                   onClick={() => setConfirmSend(false)}
                   className="flex-1 py-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-medium text-xs rounded-lg cursor-pointer transition-colors"
                 >
@@ -375,9 +453,10 @@ export default function MXValidator({
             </div>
           ) : (
             <button
+              type="button"
               onClick={() => {
-                if (validEmails.length === 0) {
-                  addToast('No valid emails to send to.', 'error');
+                if (selectedEmails.length === 0) {
+                  addToast('Please select/check at least one active recipient email first.', 'error');
                   return;
                 }
                 if (!selectedTemplateId) {
@@ -386,18 +465,18 @@ export default function MXValidator({
                 }
                 setConfirmSend(true);
               }}
-              disabled={validEmails.length === 0 || !selectedTemplateId || sendingState === 'sending'}
+              disabled={selectedEmails.length === 0 || !selectedTemplateId || sendingState === 'sending'}
               className="w-full h-11 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-medium rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-lg shadow-emerald-950/20"
             >
               {sendingState === 'sending' ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Sending ({sentCount} of {validEmails.length})</span>
+                  <span>Sending ({sentCount} of {selectedEmails.length})</span>
                 </>
               ) : (
                 <>
                   <Send className="w-4 h-4" />
-                  <span>Launch outreach loop</span>
+                  <span>Launch sequence ({selectedEmails.length})</span>
                 </>
               )}
             </button>

@@ -21,15 +21,68 @@ import {
   History,
   RefreshCw,
   Server,
-  Key
+  Key,
+  Upload,
+  X
 } from 'lucide-react';
 import { SMTPSettings } from '../types';
+
+// Compress & Downscale avatar to a compact base64 representation to keep database sync snappy
+const compressAndResizeImage = (file: File): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const src = e.target?.result as string;
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const MAX_SIZE = 120; // 120px is perfect size for high-res high-perf database-stored avatars
+        let width = img.width;
+        let height = img.height;
+
+        if (width > height) {
+          if (width > MAX_SIZE) {
+            height *= MAX_SIZE / width;
+            width = MAX_SIZE;
+          }
+        } else {
+          if (height > MAX_SIZE) {
+            width *= MAX_SIZE / height;
+            height = MAX_SIZE;
+          }
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(src); // Fallback to raw base64 if 2d context unavailable
+          return;
+        }
+
+        // Draw image downscaled onto the canvas
+        ctx.drawImage(img, 0, 0, width, height);
+        
+        // Output as highly optimized jpeg format to save DB bytes
+        resolve(canvas.toDataURL('image/jpeg', 0.85));
+      };
+      img.onerror = () => {
+        reject(new Error('Invalid image file format'));
+      };
+      img.src = src;
+    };
+    reader.onerror = (err) => reject(err);
+    reader.readAsDataURL(file);
+  });
+};
 
 interface SMTPConfigProps {
   smtpSettings: SMTPSettings;
   onSaveSMTPSettings: (settings: SMTPSettings) => void;
   isConnected: boolean;
   setIsConnected: (connected: boolean) => void;
+  addToast?: (message: string, type: 'success' | 'error') => void;
 }
 
 interface DBProfile {
@@ -58,7 +111,8 @@ export default function SMTPConfig({
   smtpSettings, 
   onSaveSMTPSettings, 
   isConnected, 
-  setIsConnected 
+  setIsConnected,
+  addToast
 }: SMTPConfigProps) {
   // Field values
   const [gmailAddress, setGmailAddress] = useState(smtpSettings.gmailAddress);
@@ -81,6 +135,40 @@ export default function SMTPConfig({
   const [isTesting, setIsTesting] = useState(false);
   const [testOutputLogs, setTestOutputLogs] = useState<string[]>([]);
   const [testError, setTestError] = useState('');
+
+  // Avatar uploading states
+  const [isDragging, setIsDragging] = useState(false);
+  const [avatarError, setAvatarError] = useState('');
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+
+  const handleFileProcessing = async (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setAvatarError('Please select a valid image file (PNG, JPG, WEBP, etc.)');
+      return;
+    }
+    
+    // Check if the size exceeds 8MB
+    if (file.size > 8 * 1024 * 1024) {
+      setAvatarError('Image is too large. Max size allowed is 8MB.');
+      return;
+    }
+
+    setIsUploadingAvatar(true);
+    setAvatarError('');
+
+    try {
+      const base64Str = await compressAndResizeImage(file);
+      setSenderAvatar(base64Str);
+      if (addToast) {
+        addToast('Uploaded successfully!', 'success');
+      }
+    } catch (err: any) {
+      console.error(err);
+      setAvatarError(err.message || 'Error processing image format.');
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
 
   // Fetch Database Profiles and Handshake history logs from Server-side Database
   const fetchDatabaseInfo = async () => {
@@ -119,7 +207,11 @@ export default function SMTPConfig({
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!gmailAddress.trim() || !appPassword.trim() || !senderName.trim()) {
-      alert('Please fill out required fields.');
+      if (addToast) {
+        addToast('Please fill out all required fields first.', 'error');
+      } else {
+        alert('Please fill out required fields.');
+      }
       return;
     }
 
@@ -150,10 +242,17 @@ export default function SMTPConfig({
         setDbLogs(data.logs || []);
         setIsSavedBanner(true);
         setTimeout(() => setIsSavedBanner(false), 3000);
+        if (addToast) {
+          addToast('SMTP settings saved secure in DB!', 'success');
+        }
       }
     } catch (err) {
       console.error('Failed to save to database:', err);
-      alert('Failed saving database credentials.');
+      if (addToast) {
+        addToast('Failed saving database credentials.', 'error');
+      } else {
+        alert('Failed saving database credentials.');
+      }
     }
   };
 
@@ -303,6 +402,29 @@ export default function SMTPConfig({
     }
   };
 
+  // Clear all SMTP logs from database
+  const handleClearAuditLogs = async () => {
+    if (confirm('Are you sure you want to clear all SMTP handshake audit logs?')) {
+      try {
+        const res = await fetch('/api/smtp-logs', {
+          method: 'DELETE'
+        });
+        const data = await res.json();
+        if (data.status === 'ok') {
+          setDbLogs([]);
+          if (addToast) {
+            addToast('Audit trail history logs cleared successfully!', 'success');
+          }
+        }
+      } catch (err) {
+        console.error('Failed to clear audit logs:', err);
+        if (addToast) {
+          addToast('Could not clear verification log trail.', 'error');
+        }
+      }
+    }
+  };
+
   return (
     <div className="space-y-8" id="smtp-root-container">
       
@@ -390,19 +512,95 @@ export default function SMTPConfig({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-neutral-400 uppercase tracking-wider mb-2" htmlFor="smtp-sender-avatar">
-                  Sender Avatar Image URL
+                <label className="block text-xs font-semibold text-neutral-400 uppercase tracking-wider mb-2">
+                  Sender Avatar (Base64 Database Storage)
                 </label>
-                <div className="relative">
-                  <input
-                    id="smtp-sender-avatar"
-                    type="text"
-                    placeholder="https://images.unsplash.com/your-avatar"
-                    value={senderAvatar}
-                    onChange={(e) => setSenderAvatar(e.target.value)}
-                    className="w-full bg-neutral-950 border border-neutral-800 focus:border-red-500 rounded-lg py-2.5 px-4 pl-10 text-white placeholder-neutral-600 outline-none transition-colors text-sm"
-                  />
-                  <ImageIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-600" />
+                <div className="flex items-center gap-4 bg-neutral-950 border border-neutral-800/80 p-3 rounded-lg min-h-[96px]">
+                  {/* Current Avatar preview with instant remove tool */}
+                  <div className="relative shrink-0 group">
+                    <img
+                      src={senderAvatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=80'}
+                      alt="Sender Avatar Preview"
+                      className="w-14 h-14 rounded-full object-cover border border-neutral-800 bg-neutral-900 group-hover:border-red-500/40 transition-all duration-200"
+                      referrerPolicy="no-referrer"
+                    />
+                    {senderAvatar && (
+                      <button
+                        type="button"
+                        id="avatar-clear-btn"
+                        onClick={() => {
+                          setSenderAvatar('');
+                          setAvatarError('');
+                        }}
+                        className="absolute -top-1 -right-1 bg-red-600 hover:bg-red-700 text-white rounded-full p-1 shadow-md transition-all cursor-pointer opacity-90 hover:scale-105"
+                        title="Remove avatar"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Drag and Drop trigger box */}
+                  <div className="flex-1 min-w-0">
+                    <div
+                      id="avatar-dropzone"
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setIsDragging(true);
+                      }}
+                      onDragLeave={() => setIsDragging(false)}
+                      onDrop={async (e) => {
+                        e.preventDefault();
+                        setIsDragging(false);
+                        const files = e.dataTransfer.files;
+                        if (files && files.length > 0) {
+                          await handleFileProcessing(files[0]);
+                        }
+                      }}
+                      onClick={() => {
+                        document.getElementById('avatar-file-input')?.click();
+                      }}
+                      className={`border border-dashed rounded-lg p-2.5 text-center cursor-pointer transition-all duration-200 flex flex-col items-center justify-center gap-1 ${
+                        isDragging
+                          ? 'border-red-500 bg-red-500/5 text-red-400'
+                          : 'border-neutral-800 hover:border-neutral-700 bg-neutral-900/30 text-neutral-400 hover:text-neutral-300'
+                      }`}
+                    >
+                      <input
+                        id="avatar-file-input"
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const files = e.target.files;
+                          if (files && files.length > 0) {
+                            await handleFileProcessing(files[0]);
+                          }
+                        }}
+                      />
+                      {isUploadingAvatar ? (
+                        <span className="text-[10px] font-mono flex items-center gap-1 text-red-500 py-1 font-semibold uppercase tracking-wider">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          Downscaling...
+                        </span>
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-1">
+                            <Upload className="w-3 h-3 text-neutral-500 shrink-0" />
+                            <span className="text-xs font-semibold">Upload Image</span>
+                          </div>
+                          <span className="text-[9.5px] text-neutral-500 truncate max-w-full block">
+                            Drop files or click to choose
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    {avatarError && (
+                      <p className="text-[9.5px] text-red-500 font-medium mt-1">
+                        {avatarError}
+                      </p>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -529,7 +727,7 @@ export default function SMTPConfig({
                     <div>1. Go to your <a href="https://myaccount.google.com" target="_blank" rel="referrer noopener" className="underline text-red-400 font-bold hover:text-red-300">Google Account Dashboard</a>.</div>
                     <div>2. Navigate to the <strong>Security</strong> section and make sure <strong>2-Step Verification</strong> is turned <span className="text-emerald-500 font-bold">ON</span>.</div>
                     <div>3. Use the search bar in your Google Account settings, search for &quot;<strong>App Passwords</strong>&quot;.</div>
-                    <div>4. Provide a label name (e.g., &quot;Redline Admin App&quot;) and click <strong>Create</strong>.</div>
+                    <div>4. Provide a label name (e.g., &quot;CampSec Admin App&quot;) and click <strong>Create</strong>.</div>
                     <div>5. Copy the generated <strong>16-character code</strong> (typically formatted like <span className="bg-neutral-900 border border-neutral-700 px-1 py-0.5 text-white rounded font-bold">abcd efgh ijkl mnop</span>).</div>
                     <div>6. Strip any spaces or keep them intact, paste it directly into the <strong>Gmail App Password</strong> input above, and click <strong>Update & Save to DB</strong>, then retry testing.</div>
                   </div>
@@ -546,14 +744,14 @@ export default function SMTPConfig({
                   <strong>Handshake Successful!</strong> Outbound connection validated. Current input details successfully matching the active server SMTP database configuration entries.
                 </span>
               </div>
-              <div className="bg-neutral-950/60 border border-neutral-800/80 rounded-lg p-2 flex flex-col gap-1 text-[11px] font-mono mt-1 text-gray-300">
-                <div className="flex justify-between">
+              <div className="bg-neutral-950/60 border border-neutral-800/80 rounded-lg p-2.5 flex flex-col gap-2 text-[11px] font-mono mt-1 text-gray-300">
+                <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-1 sm:gap-2">
                   <span className="text-neutral-500">Authenticated Email:</span>
-                  <span className="text-green-400 font-semibold">{gmailAddress}</span>
+                  <span className="text-green-400 font-semibold break-all text-left sm:text-right">{gmailAddress}</span>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-1 sm:gap-2">
                   <span className="text-neutral-500">Database Context:</span>
-                  <span className="text-emerald-500 font-bold uppercase text-[9px] bg-emerald-500/10 px-1 rounded">verified & synced</span>
+                  <span className="text-emerald-500 font-bold uppercase text-[9px] bg-emerald-500/10 px-1.5 py-0.5 rounded w-fit">verified & synced</span>
                 </div>
               </div>
             </div>
@@ -677,14 +875,27 @@ export default function SMTPConfig({
 
         {/* Database Diagnostic logs - Shows full audit trail of what user/db did */}
         <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-6 shadow-xl space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-neutral-800">
+          <div className="flex items-center justify-between pb-3 border-b border-neutral-800 gap-2">
             <div className="flex items-center gap-2">
               <History className="w-4.5 h-4.5 text-red-500" />
               <h3 className="font-bold text-white text-sm uppercase tracking-wider">DB Verification History</h3>
             </div>
-            <span className="text-[10px] font-mono bg-red-600/10 text-red-500 px-2 py-0.5 rounded font-bold">
-              AUDIT TRAIL
-            </span>
+            <div className="flex items-center gap-2">
+              {dbLogs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearAuditLogs}
+                  className="text-[9px] font-mono bg-[#1c1c1c] hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-red-400 px-2.5 py-1 rounded transition-all active:scale-95 flex items-center gap-1 cursor-pointer"
+                  title="Clear diagnostic audit history from DB"
+                >
+                  <Trash2 className="w-2.5 h-2.5" />
+                  <span>CLEAR LOGS</span>
+                </button>
+              )}
+              <span className="text-[10px] font-mono bg-red-600/10 text-red-500 px-2 py-0.5 rounded font-bold">
+                AUDIT LOGS
+              </span>
+            </div>
           </div>
 
           <div className="space-y-3 max-h-[290px] overflow-y-auto pr-1">

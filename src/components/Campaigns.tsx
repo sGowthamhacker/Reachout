@@ -137,15 +137,15 @@ export default function Campaigns({
       
       {/* Search and Navigation Ribbon */}
       <motion.div variants={itemVariants} className="bg-neutral-900 border border-neutral-800 rounded-xl overflow-hidden flex flex-col">
-        <div className="px-6 py-4 border-b border-neutral-800 flex justify-between items-center flex-wrap gap-4 bg-neutral-900/50">
+        <div className="px-4 sm:px-6 py-4 border-b border-neutral-800 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-4 bg-neutral-900/50">
           {/* Tab Filter items */}
-          <div id="filter-tabs-bar" className="flex items-center gap-1">
+          <div id="filter-tabs-bar" className="flex flex-wrap items-center gap-1.5">
             {filterTags.map(tag => (
               <button
                 key={tag}
                 id={`filter-btn-${tag.toLowerCase()}`}
                 onClick={() => setSelectedFilter(tag)}
-                className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                className={`px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-all ${
                   selectedFilter === tag
                     ? 'bg-neutral-800 text-white border border-neutral-700'
                     : 'text-neutral-400 hover:text-white hover:bg-neutral-800/50'
@@ -156,9 +156,9 @@ export default function Campaigns({
             ))}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 w-full md:w-auto">
             {/* Search */}
-            <div className="relative w-64 hidden sm:block">
+            <div className="relative flex-1 md:w-64">
               <input 
                 id="campaigns-search-input"
                 type="text" 
@@ -174,10 +174,10 @@ export default function Campaigns({
             <button
               id="toggle-inline-form-btn"
               onClick={() => setIsFormOpen(!isFormOpen)}
-              className="flex items-center gap-2 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium transition-colors shadow-sm cursor-pointer"
+              className="flex items-center gap-1 px-3 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium transition-colors shadow-sm cursor-pointer shrink-0"
             >
               {isFormOpen ? <ChevronUp className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-              <span>New Campaign</span>
+              <span>New</span>
             </button>
           </div>
         </div>

@@ -10,7 +10,9 @@ import {
   Send, 
   FileCode, 
   History,
-  ShieldCheck
+  ShieldCheck,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { SMTPSettings } from '../types';
 
@@ -19,9 +21,11 @@ interface SidebarProps {
   setActiveTab: (tab: string) => void;
   smtpSettings: SMTPSettings;
   isConnected: boolean;
+  theme: 'dark' | 'light';
+  toggleTheme: () => void;
 }
 
-export default function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
+export default function Sidebar({ activeTab, setActiveTab, theme, toggleTheme }: SidebarProps) {
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'compose', label: 'Compose', icon: PenTool },
@@ -34,9 +38,9 @@ export default function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
   return (
     <aside 
       id="app-sidebar"
-      className="w-full h-full bg-[#111111] flex flex-col shrink-0 select-none"
+      className="w-full h-full bg-[#111111] flex flex-col shrink-0 select-none border-r border-[#1e1e1e]"
     >
-      <div className="flex-1 py-4">
+      <div className="flex-1 py-4 overflow-y-auto">
         {/* Navigation Menu */}
         <nav className="px-3 space-y-1">
           {menuItems.map((item) => {
@@ -64,6 +68,33 @@ export default function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
             );
           })}
         </nav>
+      </div>
+
+      {/* Styled Theme Switcher Toggle at the Bottom */}
+      <div className="p-4 border-t border-neutral-800/60" id="sidebar-theme-panel">
+        <button
+          onClick={toggleTheme}
+          id="theme-toggle-btn"
+          className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-neutral-900/60 hover:bg-neutral-800/40 border border-neutral-800 hover:border-neutral-700 transition-all cursor-pointer font-medium rounded-lg"
+          title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`}
+        >
+          <div className="flex items-center gap-2">
+            {theme === 'dark' ? (
+              <>
+                <Moon className="w-4 h-4 text-purple-400" />
+                <span className="text-xs text-neutral-300">Dark Mode</span>
+              </>
+            ) : (
+              <>
+                <Sun className="w-4 h-4 text-amber-500" />
+                <span className="text-xs text-neutral-300">Light Mode</span>
+              </>
+            )}
+          </div>
+          <div className={`w-8 h-4 rounded-full p-0.5 transition-colors duration-200 ${theme === 'light' ? 'bg-amber-500' : 'bg-purple-600'}`}>
+            <div className={`w-3 h-3 rounded-full bg-white transition-all duration-200 ${theme === 'light' ? 'translate-x-4' : 'translate-x-0'}`} />
+          </div>
+        </button>
       </div>
     </aside>
   );
