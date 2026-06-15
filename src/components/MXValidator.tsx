@@ -26,6 +26,7 @@ interface MXValidatorProps {
   onAddSendLogs: (logs: SendLog[]) => void;
   onSaveCampaign: (campaign: Campaign) => void;
   addToast: (message: string, type: 'success' | 'error') => void;
+  fetchWithAuth?: (url: string, options?: RequestInit) => Promise<Response>;
 }
 
 interface ValidationResult {
@@ -39,7 +40,8 @@ export default function MXValidator({
   smtpSettings, 
   onAddSendLogs,
   onSaveCampaign,
-  addToast
+  addToast,
+  fetchWithAuth = fetch
 }: MXValidatorProps) {
   const [rawEmails, setRawEmails] = useState('');
   const [isValidating, setIsValidating] = useState(false);
@@ -81,7 +83,7 @@ export default function MXValidator({
     
     for (const email of list) {
         try {
-            const res = await fetch('/api/validate-email-pro', {
+            const res = await fetchWithAuth('/api/validate-email-pro', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ email })
@@ -170,7 +172,7 @@ export default function MXValidator({
           senderName: smtpSettings?.senderName
         };
 
-        const res = await fetch('/api/send-email', {
+        const res = await fetchWithAuth('/api/send-email', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)

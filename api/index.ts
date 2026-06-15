@@ -1,4 +1,4 @@
-import express from "express";
+import express, { Request, Response, NextFunction } from "express";
 import path from "path";
 import nodemailer from "nodemailer";
 import dns from "dns";
@@ -7,12 +7,14 @@ import dotenv from "dotenv";
 import fs from "fs";
 import { createClient } from "@supabase/supabase-js";
 import crypto from "crypto";
+import cookieParser from "cookie-parser";
 
 dotenv.config();
 
 const app = express();
 
 app.use(express.json());
+app.use(cookieParser());
 
 const resolveMxAsync = promisify(dns.resolveMx);
 
@@ -20,6 +22,34 @@ const resolveMxAsync = promisify(dns.resolveMx);
 const supabaseUrl = 'https://ebejguxqhdtoinbvfkhv.supabase.co';
 const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImViZWpndXhxaGR0b2luYnZma2h2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE0Mzk1MzYsImV4cCI6MjA5NzAxNTUzNn0.8rFfwol3d8Xbh9SAph4KOALcTnei5evfZ-PLCqeLvg4';
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
+
+const ALLOWED_EMAIL = "ragow49@gmail.com";
+
+// AUTH MIDDLEWARE
+async function requireAuth(req: Request, res: Response, next: NextFunction) {
+  const sessionId = req.cookies?.sessionId;
+
+  if (!sessionId) {
+    return res.status(401).json({ status: "error", error: "Authentication required." });
+  }
+
+  try {
+    const { data: session, error } = await supabase
+      .from("sessions")
+      .select("*")
+      .eq("id", sessionId)
+      .gt("expiresAt", new Date().toISOString())
+      .maybeSingle();
+
+    if (error || !session || session.email !== ALLOWED_EMAIL) {
+      return res.status(401).json({ status: "error", error: "Session invalid or expired." });
+    }
+
+    next();
+  } catch (err) {
+    res.status(500).json({ status: "error", error: "Auth check failed." });
+  }
+}
 
 // Simple local file database to ensure database-level caching and persistence on the server
 const DB_FILE = path.join(process.cwd(), "api/smtp_db.json");
@@ -142,13 +172,13 @@ function saveLocalDB(data: any) {
 }
 
 // Get SMTP DB Profiles & Handshake history
-app.get("/api/smtp-config", (req, res) => {
+app.get("/api/smtp-config", requireAuth, (req, res) => {
   const db = getLocalDB();
   res.json({ status: "ok", profiles: db.profiles, logs: db.logs });
 });
 
 // Save or Update an SMTP profile in the server database
-app.post("/api/smtp-config", (req, res) => {
+app.post("/api/smtp-config", requireAuth, (req, res) => {
   const { 
     id,
     gmailAddress, 
@@ -207,7 +237,7 @@ app.post("/api/smtp-config", (req, res) => {
 });
 
 // Delete an SMTP Profile
-app.delete("/api/smtp-config/:id", (req, res) => {
+app.delete("/api/smtp-config/:id", requireAuth, (req, res) => {
   const { id } = req.params;
   const db = getLocalDB();
   
@@ -230,7 +260,7 @@ app.delete("/api/smtp-config/:id", (req, res) => {
 });
 
 // Clear all verification logs
-app.delete("/api/smtp-logs", (req, res) => {
+app.delete("/api/smtp-logs", requireAuth, (req, res) => {
   const db = getLocalDB();
   db.logs = [];
   const activityLog = {
@@ -247,7 +277,7 @@ app.delete("/api/smtp-logs", (req, res) => {
 });
 
 // Real server-side SMTP Verification utilizing Nodemailer
-app.post("/api/verify-smtp", async (req, res) => {
+app.post("/api/verify-smtp", requireAuth, async (req, res) => {
   const { 
     smtpHost, 
     smtpPort, 
@@ -365,7 +395,7 @@ app.post("/api/verify-smtp", async (req, res) => {
 });
 
 // Validate MX Records endpoint
-app.post("/api/validate-mx", async (req, res) => {
+app.post("/api/validate-mx", requireAuth, async (req, res) => {
   try {
     const { emails } = req.body;
     if (!Array.isArray(emails)) {
@@ -412,7 +442,7 @@ app.post("/api/validate-mx", async (req, res) => {
 });
 
 // Validate Email Advanced endpoint
-app.post("/api/validate-email-pro", async (req, res) => {
+app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
   const { email } = req.body;
   const mbApiKey = process.env.MAILBOXLAYER_API_KEY;
   const eaApiKey = process.env.EMAIL_AWESOME_API_KEY;
@@ -479,7 +509,7 @@ app.post("/api/validate-email-pro", async (req, res) => {
 });
 
 // Set up the transporter. 
-app.post("/api/send-email", async (req, res) => {
+app.post("/api/send-email", requireAuth, async (req, res) => {
   try {
     const { 
       to, 
@@ -539,7 +569,7 @@ function checkRateLimit(email: string, limit: number = 3, windowMs: number = 5 *
 }
 
 // AUTH ENDPOINTS
-const ALLOWED_EMAIL = "ragow49@gmail.com";
+// ALLOWED_EMAIL constant already defined above
 
 app.post("/api/auth/request-token", async (req, res) => {
   const { email } = req.body;
@@ -645,12 +675,63 @@ app.post("/api/auth/verify-token", async (req, res) => {
     // Mark as used
     await supabase.from("auth_tokens").update({ isUsed: true }).eq("id", tokenData.id);
 
+    // Create a persistent session
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(); // 7 days
+    const { data: session, error: sessionError } = await supabase
+      .from("sessions")
+      .insert({ email, expiresAt })
+      .select()
+      .single();
+
+    if (sessionError) throw sessionError;
+
+    // Set sessionId cookie
+    res.cookie('sessionId', session.id, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'strict',
+      maxAge: 7 * 24 * 60 * 60 * 1000
+    });
+
     res.json({ status: "ok", message: "Authenticated." });
 
   } catch (error: any) {
     console.error("Token verify error:", error);
     res.status(500).json({ status: "error", error: error.message });
   }
+});
+
+app.get("/api/auth/session", async (req, res) => {
+  const sessionId = req.cookies?.sessionId;
+  if (!sessionId) {
+    return res.json({ authenticated: false });
+  }
+
+  try {
+    const { data: session, error } = await supabase
+      .from("sessions")
+      .select("email")
+      .eq("id", sessionId)
+      .gt("expiresAt", new Date().toISOString())
+      .maybeSingle();
+
+    if (error || !session || session.email !== ALLOWED_EMAIL) {
+      return res.json({ authenticated: false });
+    }
+
+    res.json({ authenticated: true, email: session.email });
+  } catch (err) {
+    res.json({ authenticated: false });
+  }
+});
+
+app.post("/api/auth/logout", async (req, res) => {
+  const sessionId = req.cookies?.sessionId;
+  if (sessionId) {
+    await supabase.from("sessions").delete().eq("id", sessionId);
+  }
+  res.clearCookie('sessionId');
+  res.json({ status: "ok" });
 });
 
 export default app;

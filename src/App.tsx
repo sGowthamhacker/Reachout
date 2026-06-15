@@ -30,22 +30,43 @@ import {
   Settings,
   LayoutDashboard,
   Send,
-  LogOut
+  LogOut,
+  Loader2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 export default function App() {
   // Authentication state
-  const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('isAuthenticated') === 'true';
-    }
-    return false;
-  });
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
 
-  const handleLogout = () => {
-    localStorage.removeItem('isAuthenticated');
-    setIsAuthenticated(false);
+  useEffect(() => {
+    const checkSession = async () => {
+      try {
+        const res = await fetch('/api/auth/session');
+        const data = await res.json();
+        setIsAuthenticated(data.authenticated);
+      } catch (err) {
+        setIsAuthenticated(false);
+      }
+    };
+    checkSession();
+  }, []);
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      setIsAuthenticated(false);
+    }
+  };
+
+  const fetchWithAuth = async (url: string, options: RequestInit = {}) => {
+    const res = await fetch(url, options);
+    if (res.status === 401) {
+      setIsAuthenticated(false);
+      throw new Error('Session expired');
+    }
+    return res;
   };
 
   // Theme state for Dark vs Light Mode
@@ -551,6 +572,14 @@ export default function App() {
 
   const header = renderHeaderDetails();
 
+  if (isAuthenticated === null) {
+    return (
+      <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center">
+        <Loader2 className="w-8 h-8 text-red-600 animate-spin" />
+      </div>
+    );
+  }
+
   if (!isAuthenticated) {
     return <Login onLogin={() => setIsAuthenticated(true)} />;
   }
@@ -749,6 +778,7 @@ export default function App() {
                     senderName={smtpSettings.senderName}
                     smtpSettings={smtpSettings}
                     addToast={addToast}
+                    fetchWithAuth={fetchWithAuth}
                   />
                 )}
 
@@ -786,6 +816,7 @@ export default function App() {
                     isConnected={isConnected}
                     setIsConnected={setIsConnected}
                     addToast={addToast}
+                    fetchWithAuth={fetchWithAuth}
                   />
                 )}
 
@@ -796,6 +827,7 @@ export default function App() {
                     onAddSendLogs={handleAddSendLogs}
                     onSaveCampaign={handleSaveCampaign}
                     addToast={addToast}
+                    fetchWithAuth={fetchWithAuth}
                   />
                 )}
               </motion.div>

@@ -83,6 +83,7 @@ interface SMTPConfigProps {
   isConnected: boolean;
   setIsConnected: (connected: boolean) => void;
   addToast?: (message: string, type: 'success' | 'error') => void;
+  fetchWithAuth?: (url: string, options?: RequestInit) => Promise<Response>;
 }
 
 interface DBProfile {
@@ -112,7 +113,8 @@ export default function SMTPConfig({
   onSaveSMTPSettings, 
   isConnected, 
   setIsConnected,
-  addToast
+  addToast,
+  fetchWithAuth = fetch
 }: SMTPConfigProps) {
   // Field values
   const [gmailAddress, setGmailAddress] = useState(smtpSettings.gmailAddress);
@@ -174,7 +176,7 @@ export default function SMTPConfig({
   const fetchDatabaseInfo = async () => {
     setIsLoadingDB(true);
     try {
-      const res = await fetch('/api/smtp-config');
+      const res = await fetchWithAuth('/api/smtp-config');
       const data = await res.json();
       if (data.status === 'ok') {
         setDbProfiles(data.profiles || []);
@@ -231,7 +233,7 @@ export default function SMTPConfig({
       onSaveSMTPSettings(payload);
 
       // 2. Save directly to server-side database
-      const res = await fetch('/api/smtp-config', {
+      const res = await fetchWithAuth('/api/smtp-config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -316,7 +318,7 @@ export default function SMTPConfig({
     };
 
     try {
-      const syncRes = await fetch('/api/smtp-config', {
+      const syncRes = await fetchWithAuth('/api/smtp-config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(syncPayload),
@@ -334,7 +336,7 @@ export default function SMTPConfig({
     setTestOutputLogs(prev => [...prev, `[SOCKET] Triggering Nodemailer server-side validation gateway...`]);
     
     try {
-      const res = await fetch('/api/verify-smtp', {
+      const res = await fetchWithAuth('/api/verify-smtp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -388,7 +390,7 @@ export default function SMTPConfig({
   const handleDeleteProfile = async (id: string, email: string) => {
     if (confirm(`Are you sure you want to remove configured profile for ${email}?`)) {
       try {
-        const res = await fetch(`/api/smtp-config/${id}`, {
+        const res = await fetchWithAuth(`/api/smtp-config/${id}`, {
           method: 'DELETE'
         });
         const data = await res.json();
@@ -406,7 +408,7 @@ export default function SMTPConfig({
   const handleClearAuditLogs = async () => {
     if (confirm('Are you sure you want to clear all SMTP handshake audit logs?')) {
       try {
-        const res = await fetch('/api/smtp-logs', {
+        const res = await fetchWithAuth('/api/smtp-logs', {
           method: 'DELETE'
         });
         const data = await res.json();

@@ -28,6 +28,7 @@ interface ComposeProps {
   senderName: string;
   smtpSettings?: SMTPSettings;
   addToast: (message: string, type: 'success' | 'error') => void;
+  fetchWithAuth?: (url: string, options?: RequestInit) => Promise<Response>;
 }
 
 export default function Compose({ 
@@ -37,7 +38,8 @@ export default function Compose({
   onUpdateCampaignProgress,
   senderName,
   smtpSettings,
-  addToast
+  addToast,
+  fetchWithAuth = fetch
 }: ComposeProps) {
   // Input fields
   const [campaignName, setCampaignName] = useState('');
@@ -250,7 +252,7 @@ export default function Compose({
           senderName: smtpSettings?.senderName
         };
 
-        const res = await fetch('/api/send-email', {
+        const res = await fetchWithAuth('/api/send-email', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
