@@ -56,6 +56,16 @@ CREATE TABLE IF NOT EXISTS public.logs (
     error TEXT
 );
 
+-- 5. SETUP AUTH_TOKENS TABLE
+CREATE TABLE IF NOT EXISTS public.auth_tokens (
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    email TEXT NOT NULL,
+    token TEXT NOT NULL,
+    "isUsed" BOOLEAN DEFAULT false,
+    "expiresAt" TIMESTAMPTZ NOT NULL,
+    "createdAt" TIMESTAMPTZ DEFAULT NOW()
+);
+
 -- --------------------------------------------------------------------
 -- ENABLE ROW LEVEL SECURITY (RLS)
 -- --------------------------------------------------------------------
@@ -63,6 +73,7 @@ ALTER TABLE public.smtp_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.templates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.campaigns ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.auth_tokens ENABLE ROW LEVEL SECURITY;
 
 -- --------------------------------------------------------------------
 -- SETUP PERMISSIVE CLIENT DATA POLICIES (Allow React clients list/mod access)
@@ -86,6 +97,11 @@ DROP POLICY IF EXISTS "Enable read access for all" ON public.logs;
 DROP POLICY IF EXISTS "Enable insert/update/delete for all" ON public.logs;
 CREATE POLICY "Enable read access for all" ON public.logs FOR SELECT USING (true);
 CREATE POLICY "Enable insert/update/delete for all" ON public.logs FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Enable read access for all" ON public.auth_tokens;
+DROP POLICY IF EXISTS "Enable insert/update/delete for all" ON public.auth_tokens;
+CREATE POLICY "Enable read access for all" ON public.auth_tokens FOR SELECT USING (true);
+CREATE POLICY "Enable insert/update/delete for all" ON public.auth_tokens FOR ALL USING (true) WITH CHECK (true);
 
 -- --------------------------------------------------------------------
 -- SAFE REALTIME PUBLICATION CONFIGURATION (Avoids Error 42710)
@@ -141,5 +157,15 @@ BEGIN
         WHERE p.pubname = 'supabase_realtime' AND c.relname = 'logs'
     ) THEN
         ALTER PUBLICATION supabase_realtime ADD TABLE public.logs;
+    END IF;
+
+    -- Add 'auth_tokens' if not already registered
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_publication_rel pr
+        JOIN pg_publication p ON p.oid = pr.prpubid
+        JOIN pg_class c ON c.oid = pr.prrelid
+        WHERE p.pubname = 'supabase_realtime' AND c.relname = 'auth_tokens'
+    ) THEN
+        ALTER PUBLICATION supabase_realtime ADD TABLE public.auth_tokens;
     END IF;
 END $$;

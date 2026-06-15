@@ -15,6 +15,7 @@ import OutreachLogs from './components/OutreachLogs';
 import SMTPConfig from './components/SMTPConfig';
 import MXValidator from './components/MXValidator';
 import Toasts, { Toast } from './components/Toasts';
+import Login from './components/Login';
 
 import { SMTPSettings, EmailTemplate, Campaign, SendLog } from './types';
 
@@ -28,11 +29,25 @@ import {
   X,
   Settings,
   LayoutDashboard,
-  Send
+  Send,
+  LogOut
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 export default function App() {
+  // Authentication state
+  const [isAuthenticated, setIsAuthenticated] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('isAuthenticated') === 'true';
+    }
+    return false;
+  });
+
+  const handleLogout = () => {
+    localStorage.removeItem('isAuthenticated');
+    setIsAuthenticated(false);
+  };
+
   // Theme state for Dark vs Light Mode
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     if (typeof window !== 'undefined') {
@@ -536,6 +551,10 @@ export default function App() {
 
   const header = renderHeaderDetails();
 
+  if (!isAuthenticated) {
+    return <Login onLogin={() => setIsAuthenticated(true)} />;
+  }
+
   return (
     <div className={`flex flex-col bg-[#0a0a0a] h-[100dvh] overflow-hidden text-gray-300 antialiased font-sans ${theme === 'light' ? 'theme-light' : 'theme-dark'}`} id="app-root-layout">
       {/* Top Navigation Bar */}
@@ -627,6 +646,13 @@ export default function App() {
                     <LayoutDashboard className="w-4 h-4 text-neutral-400" />
                     Dashboard
                   </button>
+                  <button 
+                    onClick={handleLogout}
+                    className="w-full text-left px-4 py-2.5 text-sm text-red-400 hover:text-red-300 hover:bg-neutral-800 transition-colors flex items-center gap-2.5 border-t border-neutral-800 mt-1"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    Terminate Session
+                  </button>
                 </div>
               </>
             )}
@@ -666,6 +692,7 @@ export default function App() {
               isConnected={isConnected && smtpSettings.gmailAddress !== 'marketing@redline.io' ? isConnected : true}
               theme={theme}
               toggleTheme={toggleTheme}
+              onLogout={handleLogout}
             />
           </div>
         </div>

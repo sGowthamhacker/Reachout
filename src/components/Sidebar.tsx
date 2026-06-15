@@ -12,7 +12,8 @@ import {
   History,
   ShieldCheck,
   Sun,
-  Moon
+  Moon,
+  LogOut
 } from 'lucide-react';
 import { SMTPSettings } from '../types';
 
@@ -23,9 +24,10 @@ interface SidebarProps {
   isConnected: boolean;
   theme: 'dark' | 'light';
   toggleTheme: () => void;
+  onLogout?: () => void;
 }
 
-export default function Sidebar({ activeTab, setActiveTab, theme, toggleTheme }: SidebarProps) {
+export default function Sidebar({ activeTab, setActiveTab, theme, toggleTheme, onLogout }: SidebarProps) {
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'compose', label: 'Compose', icon: PenTool },
@@ -71,7 +73,7 @@ export default function Sidebar({ activeTab, setActiveTab, theme, toggleTheme }:
       </div>
 
       {/* Styled Theme Switcher Toggle at the Bottom */}
-      <div className="p-4 border-t border-neutral-800/60" id="sidebar-theme-panel">
+      <div className="p-4 border-t border-neutral-800/60 space-y-3" id="sidebar-footer-panel">
         <button
           onClick={toggleTheme}
           id="theme-toggle-btn"
@@ -95,6 +97,16 @@ export default function Sidebar({ activeTab, setActiveTab, theme, toggleTheme }:
             <div className={`w-3 h-3 rounded-full bg-white transition-all duration-200 ${theme === 'light' ? 'translate-x-4' : 'translate-x-0'}`} />
           </div>
         </button>
+
+        {onLogout && (
+          <button 
+            onClick={onLogout}
+            className="w-full flex items-center gap-3 px-3 py-2 text-sm text-red-500/80 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-all"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Terminate Session</span>
+          </button>
+        )}
       </div>
     </aside>
   );

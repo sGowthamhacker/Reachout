@@ -5,6 +5,8 @@ import dns from "dns";
 import { promisify } from "util";
 import dotenv from "dotenv";
 import fs from "fs";
+import { createClient } from "@supabase/supabase-js";
+import crypto from "crypto";
 
 dotenv.config();
 
@@ -13,6 +15,11 @@ const app = express();
 app.use(express.json());
 
 const resolveMxAsync = promisify(dns.resolveMx);
+
+// Supabase client for backend use
+const supabaseUrl = 'https://ebejguxqhdtoinbvfkhv.supabase.co';
+const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImViZWpndXhxaGR0b2luYnZma2h2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE0Mzk1MzYsImV4cCI6MjA5NzAxNTUzNn0.8rFfwol3d8Xbh9SAph4KOALcTnei5evfZ-PLCqeLvg4';
+const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 // Simple local file database to ensure database-level caching and persistence on the server
 const DB_FILE = path.join(process.cwd(), "api/smtp_db.json");
@@ -507,6 +514,142 @@ app.post("/api/send-email", async (req, res) => {
   } catch (error: any) {
     console.error("Error sending email:", error);
     res.status(500).json({ status: "error", error: error.message || 'Failed to send' });
+  }
+});
+
+// Simple rate limiting
+const rateLimits = new Map<string, { count: number; lastReset: number }>();
+
+function checkRateLimit(email: string, limit: number = 3, windowMs: number = 5 * 60 * 1000) {
+  const now = Date.now();
+  const userData = rateLimits.get(email) || { count: 0, lastReset: now };
+  
+  if (now - userData.lastReset > windowMs) {
+    userData.count = 1;
+    userData.lastReset = now;
+    rateLimits.set(email, userData);
+    return true;
+  }
+  
+  if (userData.count >= limit) return false;
+  
+  userData.count++;
+  rateLimits.set(email, userData);
+  return true;
+}
+
+// AUTH ENDPOINTS
+const ALLOWED_EMAIL = "ragow49@gmail.com";
+
+app.post("/api/auth/request-token", async (req, res) => {
+  const { email } = req.body;
+
+  if (email !== ALLOWED_EMAIL) {
+    return res.status(403).json({ status: "error", error: "Unauthorized email address." });
+  }
+
+  if (!checkRateLimit(email)) {
+    return res.status(429).json({ status: "error", error: "Too many requests. Please wait 5 minutes." });
+  }
+
+  try {
+    // 1. Generate a 6-digit token
+    const token = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString(); // 5 minutes
+
+    // 2. Clear old tokens for this email
+    await supabase.from("auth_tokens").delete().eq("email", email);
+
+    // 3. Save to Supabase
+    const { error: dbError } = await supabase.from("auth_tokens").insert({
+      email,
+      token,
+      expiresAt,
+    });
+
+    if (dbError) throw dbError;
+
+    // 4. Send the token via SMTP using the primary settings if available
+    const db = getLocalDB();
+    const primary = db.profiles.find((p: any) => p.id === "primary");
+
+    if (!primary || !primary.appPassword) {
+      return res.status(500).json({ 
+        status: "error", 
+        error: "SMTP not configured on server. Please configure SMTP in the admin settings first." 
+      });
+    }
+
+    const transporter = nodemailer.createTransport({
+      host: primary.host || 'smtp.gmail.com',
+      port: primary.port || 587,
+      secure: primary.port === 465,
+      auth: {
+        user: primary.gmailAddress,
+        pass: primary.appPassword,
+      },
+    });
+
+    await transporter.sendMail({
+      from: `"${primary.senderName}" <${primary.gmailAddress}>`,
+      to: email,
+      subject: "Your CampSec Entry Token",
+      text: `Your security verification token is: ${token}\n\nThis token expires in 5 minutes and can only be used once.`,
+      html: `
+        <div style="font-family: sans-serif; max-width: 400px; padding: 20px; border: 1px solid #333; background: #000; color: #fff; border-radius: 8px;">
+          <h2 style="color: #ef4444; margin-top: 0;">CampSec Security</h2>
+          <p>Your security verification token is:</p>
+          <div style="font-size: 32px; font-weight: bold; letter-spacing: 4px; padding: 15px; background: #111; border: 1px dashed #444; text-align: center; color: #fff; margin: 20px 0;">
+            ${token}
+          </div>
+          <p style="font-size: 12px; color: #888;">This token expires in 5 minutes and can only be used once.</p>
+        </div>
+      `,
+    });
+
+    res.json({ status: "ok", message: "Token sent to email." });
+
+  } catch (error: any) {
+    console.error("Token request error:", error);
+    res.status(500).json({ status: "error", error: error.message });
+  }
+});
+
+app.post("/api/auth/verify-token", async (req, res) => {
+  const { email, token } = req.body;
+
+  if (email !== ALLOWED_EMAIL) {
+    return res.status(403).json({ status: "error", error: "Unauthorized email address." });
+  }
+
+  if (!checkRateLimit(email, 5, 1 * 60 * 1000)) { // Slightly higher limit for verification (5 attempts/min)
+    return res.status(429).json({ status: "error", error: "Too many failed attempts. Please wait." });
+  }
+
+  try {
+    const { data: tokenData, error: dbError } = await supabase
+      .from("auth_tokens")
+      .select("*")
+      .eq("email", email)
+      .eq("token", token)
+      .eq("isUsed", false)
+      .gt("expiresAt", new Date().toISOString())
+      .maybeSingle();
+
+    if (dbError) throw dbError;
+
+    if (!tokenData) {
+      return res.status(401).json({ status: "error", error: "Invalid or expired token." });
+    }
+
+    // Mark as used
+    await supabase.from("auth_tokens").update({ isUsed: true }).eq("id", tokenData.id);
+
+    res.json({ status: "ok", message: "Authenticated." });
+
+  } catch (error: any) {
+    console.error("Token verify error:", error);
+    res.status(500).json({ status: "error", error: error.message });
   }
 });
 
