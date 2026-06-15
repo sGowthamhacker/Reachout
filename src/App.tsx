@@ -93,6 +93,18 @@ export default function App() {
         
         // 2. Fetch from Supabase as source of truth
         try {
+          const { data: smtpData, error } = await supabase.from('smtp_settings').select('*').eq('id', 'primary').single();
+          if (smtpData) {
+            setSmtpSettings(smtpData);
+            saveToStorage('smtpSettings', smtpData);
+          } else if (error && error.code !== 'PGRST116') {
+            console.error('SMTP setting fetch error:', error);
+          }
+        } catch (e) {
+          console.log('SMTP settings check failed', e);
+        }
+
+        try {
           const { data: templatesData } = await supabase.from('templates').select('*');
           if (templatesData) {
             if (templatesData.length === 0) {
@@ -169,10 +181,21 @@ export default function App() {
       })
       .subscribe();
 
+    const smtpSubscription = supabase.channel('public:smtp_settings')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'smtp_settings' }, async () => {
+        const { data: smtpData } = await supabase.from('smtp_settings').select('*').eq('id', 'primary').single();
+        if (smtpData) {
+          setSmtpSettings(smtpData);
+          saveToStorage('smtpSettings', smtpData);
+        }
+      })
+      .subscribe();
+
     return () => {
       supabase.removeChannel(logsSubscription);
       supabase.removeChannel(campaignsSubscription);
       supabase.removeChannel(templatesSubscription);
+      supabase.removeChannel(smtpSubscription);
     };
   }, []);
 
@@ -196,10 +219,12 @@ export default function App() {
     setSmtpSettings(payload);
     saveToStorage('smtpSettings', payload);
     try {
-      await supabase.from('smtp_settings').upsert({ id: 'primary', ...payload });
-    } catch (e) {
-      console.log('Save SMTP Settings failed:', e);
-      addToast('Failed to save SMTP settings', 'error');
+      const { error } = await supabase.from('smtp_settings').upsert({ id: 'primary', ...payload });
+      if (error) throw error;
+      addToast('SMTP settings saved successfully', 'success');
+    } catch (e: any) {
+      console.error('Save SMTP Settings failed:', e);
+      addToast('Failed to save SMTP settings (database sync error)', 'error');
     }
   };
 
@@ -217,10 +242,11 @@ export default function App() {
       return next;
     });
     try {
-      await supabase.from('templates').upsert(payload);
+      const { error } = await supabase.from('templates').upsert(payload);
+      if (error) throw error;
       addToast('Template saved', 'success');
     } catch (e) {
-      console.log('Save Template failed:', e);
+      console.error('Save Template failed:', e);
       addToast('Failed to save template', 'error');
     }
   };
@@ -307,9 +333,10 @@ export default function App() {
       return next;
     });
     try {
-      await supabase.from('logs').insert(payloadLogs);
+      const { error } = await supabase.from('logs').insert(payloadLogs);
+      if (error) throw error;
     } catch (e) {
-      console.log('Insert logs failed:', e);
+      console.error('Insert logs failed:', e);
     }
   };
 

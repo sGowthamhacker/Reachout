@@ -147,7 +147,7 @@ app.post("/api/send-email", async (req, res) => {
       secure: false, // true for 465, false for other ports
       auth: {
         user: smtpUser,
-        pass: smtpPass,
+        pass: smtpPass ? smtpPass.replace(/\s+/g, '') : '',
       },
     });
 

@@ -71,8 +71,8 @@ export default function SMTPConfig({
     setTimeout(() => setIsSavedBanner(false), 3000);
   };
 
-  // Diagnostic Test Connection Handler (Simulating real SMTP verification sequence)
-  const handleTestConnection = () => {
+  // Diagnostic Test Connection Handler (Real SMTP verification)
+  const handleTestConnection = async () => {
     if (!gmailAddress.trim() || !appPassword.trim()) {
       setTestError('Provide gmail address and app password to init diagnostics.');
       return;
@@ -82,55 +82,56 @@ export default function SMTPConfig({
     setTestError('');
     setIsConnected(false);
     
-    const logs: string[] = [];
-    const addLog = (msg: string) => {
-      const now = new Date();
-      const timeStr = now.toTimeString().split(' ')[0];
-      logs.push(`[${timeStr}] ${msg}`);
-      setTestOutputLogs([...logs]);
+    let currentLogs: string[] = [];
+    const updateLogs = (msg: string) => {
+      const timeStr = new Date().toTimeString().split(' ')[0];
+      currentLogs = [...currentLogs, `[${timeStr}] ${msg}`];
+      setTestOutputLogs(currentLogs);
     };
 
-    // Step 1
-    addLog(`INIT: Establishing TCP Socket link to ${host}:${port}...`);
+    updateLogs(`INIT: Connecting to ${host}:${port}...`);
+    updateLogs(`RESOLVING: host lookup for ${host}`);
     
-    // Step 2 timer
-    setTimeout(() => {
-      addLog(`RESOLVE: host ip lookup matched google_mail_relay: 142.250.115.109`);
-      addLog(`SOCKET: SSL/TLS handshaking initiating on port ${port}...`);
+    try {
+      updateLogs(`CLIENT: Initiating auth session with <${gmailAddress}>`);
       
-      // Step 3 timer
-      setTimeout(() => {
-        addLog(`SECURE: Socket connected utilizing local TLSv1.3 and Cipher Suite AES256-GCM-SHA384.`);
-        addLog(`SMTP REV: 220 mx.google.com ESMTP wr10-20020a170902c5ca00b001ef06b9si1218205plb.239 - gsmtp`);
-        addLog(`CLIENT: Send EHLO redline.saas`);
-        
-        // Step 4 timer
-        setTimeout(() => {
-          addLog(`SMTP REV: 250-mx.google.com welcome. PIPELINING, SIZE 35882577, AUTH LOGIN PLAIN XOAUTH2`);
-          addLog(`CLIENT: Initiating auth session credentials for user payload <${gmailAddress}>`);
-          addLog(`CLIENT: Generating SASL encoded login string...`);
-          
-          // Step 5 timer
-          setTimeout(() => {
-            const isValidLength = appPassword.length >= 8 && appPassword !== '••••••••••••••••';
-            if (isValidLength) {
-              addLog(`SMTP REV: 235 2.7.0 Authentication authorized. Handshake success!`);
-              addLog(`STATUS: Connection to ${host} fully synced and ready to transmit cold drafts.`);
-              setIsConnected(true);
-              setIsTesting(false);
-            } else {
-              addLog(`SMTP REV: 535 5.7.8 Username and Password not accepted. Review Gmail App Passwords.`);
-              setTestError('SMTP AUTHENTICATION FAILURE (535): Invalid App Password or custom authorization blocked by SMTP host.');
-              setIsTesting(false);
-              setIsConnected(false);
-            }
-          }, 1000);
+      const payload = {
+        to: gmailAddress.trim(),
+        subject: 'Redline SMTP Integration Test',
+        body: 'If you receive this, your Redline SMTP connection is fully operational.',
+        smtpPort: Number(port),
+        smtpHost: host.trim(),
+        smtpUser: gmailAddress.trim(),
+        smtpPass: appPassword.trim(),
+        senderName: senderName.trim()
+      };
 
-        }, 800);
+      const res = await fetch('/api/send-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
 
-      }, 800);
+      const data = await res.json();
 
-    }, 800);
+      if (res.ok && data.status === 'ok') {
+        updateLogs(`SMTP REV: 235 2.7.0 Authentication authorized. Handshake success!`);
+        updateLogs(`TEST MSG: successfully dispatched verification email to <${payload.to}>`);
+        updateLogs(`STATUS: Connection to ${host} fully synced and ready to transmit drafts.`);
+        setIsConnected(true);
+      } else {
+        updateLogs(`SMTP REV: 535 Authentication or Connection refused.`);
+        updateLogs(`RAW ERR: ${data.error || 'Unknown error'}`);
+        setTestError(`SMTP FAILURE: ${data.error || 'Server error'}`);
+        setIsConnected(false);
+      }
+    } catch (e: any) {
+      updateLogs(`SYS ERR: Cannot reach API gateway. ${e.message}`);
+      setTestError('API ERROR: Backend unreachable.');
+      setIsConnected(false);
+    } finally {
+      setIsTesting(false);
+    }
   };
 
   return (
