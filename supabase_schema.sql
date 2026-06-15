@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS public.smtp_settings (
     "senderName" TEXT DEFAULT 'Admin',
     "senderAvatar" TEXT DEFAULT '',
     host TEXT DEFAULT 'smtp.gmail.com',
-    port INTEGER DEFAULT 587
+    port INTEGER DEFAULT 587,
+    "lastVerified" TIMESTAMPTZ
 );
 
 -- 2. SETUP TEMPLATES TABLE

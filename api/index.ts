@@ -32,7 +32,7 @@ const supabaseUrl = 'https://ebejguxqhdtoinbvfkhv.supabase.co';
 const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImViZWpndXhxaGR0b2luYnZma2h2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE0Mzk1MzYsImV4cCI6MjA5NzAxNTUzNn0.8rFfwol3d8Xbh9SAph4KOALcTnei5evfZ-PLCqeLvg4';
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
-const ALLOWED_EMAIL = "ragow49@gmail.com";
+const ALLOWED_EMAIL = process.env.ALLOWED_EMAIL || "bugtest999ktest2@gmail.com";
 
 // AUTH MIDDLEWARE
 async function requireAuth(req: Request, res: Response, next: NextFunction) {
@@ -60,134 +60,36 @@ async function requireAuth(req: Request, res: Response, next: NextFunction) {
   }
 }
 
-// Simple local file database to ensure database-level caching and persistence on the server
-const DB_FILE = path.join(process.cwd(), "api/smtp_db.json");
-
-interface SMTPProfile {
-  id: string;
-  gmailAddress: string;
-  appPassword?: string;
-  senderName: string;
-  senderAvatar: string;
-  host: string;
-  port: number;
-  lastVerified: string;
-  isVerified: boolean;
-  createdAt: string;
+// SMTP HELPERS (Migrated to Supabase)
+async function getSMTPSettings() {
+  const { data, error } = await supabase
+    .from("smtp_settings")
+    .select("*");
+  return data || [];
 }
 
-interface SMTPActivityLog {
-  id: string;
-  timestamp: string;
-  gmailAddress: string;
-  action: string;
-  status: "Success" | "Failed";
-  details: string;
-}
-
-function getLocalDB() {
-  try {
-    const parentDir = path.dirname(DB_FILE);
-    if (!fs.existsSync(parentDir)) {
-      fs.mkdirSync(parentDir, { recursive: true });
-    }
-    
-    if (!fs.existsSync(DB_FILE)) {
-      const defaultState = {
-        profiles: [
-          {
-            id: "primary",
-            gmailAddress: "bugtest999ktest2@gmail.com",
-            appPassword: "",
-            senderName: "Admin",
-            senderAvatar: "",
-            host: "smtp.gmail.com",
-            port: 587,
-            lastVerified: "",
-            isVerified: false,
-            createdAt: new Date().toISOString()
-          }
-        ],
-        logs: [
-          {
-            id: "init-log",
-            timestamp: new Date().toISOString(),
-            gmailAddress: "bugtest999ktest2@gmail.com",
-            action: "First Boot Database Sync",
-            status: "Success",
-            details: "Dynamic user account table pre-loaded without hardcoded static secrets."
-          }
-        ]
-      };
-      fs.writeFileSync(DB_FILE, JSON.stringify(defaultState, null, 2));
-      return defaultState;
-    }
-    const raw = fs.readFileSync(DB_FILE, "utf-8");
-    const parsed = JSON.parse(raw);
-    
-    // Purge and sanitize database if it contains stale mock profiles from previous template runs
-    let needsRewrite = false;
-    if (parsed && Array.isArray(parsed.profiles)) {
-      parsed.profiles = parsed.profiles.map((p: any) => {
-        if (p.gmailAddress === "ragow49@gmail.com" || p.gmailAddress?.toLowerCase().includes("ragow")) {
-          needsRewrite = true;
-          return {
-            ...p,
-            gmailAddress: "bugtest999ktest2@gmail.com",
-            appPassword: "",
-            senderName: "Admin",
-            isVerified: false,
-            lastVerified: ""
-          };
-        }
-        return p;
-      });
-    }
-    if (parsed && Array.isArray(parsed.logs)) {
-      parsed.logs = parsed.logs.map((l: any) => {
-        if (l.gmailAddress === "ragow49@gmail.com" || l.gmailAddress?.toLowerCase().includes("ragow")) {
-          needsRewrite = true;
-          return {
-            ...l,
-            gmailAddress: "bugtest999ktest2@gmail.com",
-            details: "Dynamically synced with active local server database profiles."
-          };
-        }
-        return l;
-      });
-    }
-    
-    if (needsRewrite) {
-      fs.writeFileSync(DB_FILE, JSON.stringify(parsed, null, 2));
-    }
-    
-    return parsed;
-  } catch (err) {
-    console.error("Local database read error:", err);
-    return { profiles: [], logs: [] };
-  }
-}
-
-function saveLocalDB(data: any) {
-  try {
-    const parentDir = path.dirname(DB_FILE);
-    if (!fs.existsSync(parentDir)) {
-      fs.mkdirSync(parentDir, { recursive: true });
-    }
-    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2));
-  } catch (err) {
-    console.error("Local database write error:", err);
-  }
+async function getLogs() {
+  const { data, error } = await supabase
+    .from("logs")
+    .select("*")
+    .order("timestamp", { ascending: false })
+    .limit(50);
+  return data || [];
 }
 
 // Get SMTP DB Profiles & Handshake history
-app.get("/api/smtp-config", requireAuth, (req, res) => {
-  const db = getLocalDB();
-  res.json({ status: "ok", profiles: db.profiles, logs: db.logs });
+app.get("/api/smtp-config", requireAuth, async (req, res) => {
+  try {
+    const profiles = await getSMTPSettings();
+    const logs = await getLogs();
+    res.json({ status: "ok", profiles, logs });
+  } catch (err: any) {
+    res.status(500).json({ status: "error", error: err.message });
+  }
 });
 
 // Save or Update an SMTP profile in the server database
-app.post("/api/smtp-config", requireAuth, (req, res) => {
+app.post("/api/smtp-config", requireAuth, async (req, res) => {
   const { 
     id,
     gmailAddress, 
@@ -202,87 +104,64 @@ app.post("/api/smtp-config", requireAuth, (req, res) => {
     return res.status(400).json({ status: "error", error: "Gmail address and Sender name are required" });
   }
 
-  const db = getLocalDB();
-  const existingIdx = db.profiles.findIndex((p: any) => p.gmailAddress.toLowerCase() === gmailAddress.toLowerCase() || p.id === id);
+  try {
+    const payload = {
+      id: id || "profile-" + Date.now(),
+      gmailAddress: gmailAddress.trim(),
+      appPassword: appPassword ? appPassword.trim() : null,
+      senderName: senderName.trim(),
+      senderAvatar: senderAvatar ? senderAvatar.trim() : "",
+      host: host ? host.trim() : "smtp.gmail.com",
+      port: port ? parseInt(port) : 587
+    };
 
-  const payload = {
-    id: id || "profile-" + Date.now(),
-    gmailAddress: gmailAddress.trim(),
-    appPassword: appPassword ? appPassword.trim() : "",
-    senderName: senderName.trim(),
-    senderAvatar: senderAvatar ? senderAvatar.trim() : "",
-    host: host ? host.trim() : "smtp.gmail.com",
-    port: port ? parseInt(port) : 587,
-    isVerified: false,
-    lastVerified: "",
-    createdAt: new Date().toISOString()
-  };
+    const { error } = await supabase
+      .from("smtp_settings")
+      .upsert(payload, { onConflict: 'id' });
 
-  if (existingIdx > -1) {
-    // Preserve password if blank was passed
-    if (!payload.appPassword) {
-      payload.appPassword = db.profiles[existingIdx].appPassword;
-    }
-    payload.isVerified = db.profiles[existingIdx].isVerified;
-    payload.lastVerified = db.profiles[existingIdx].lastVerified;
-    db.profiles[existingIdx] = { ...db.profiles[existingIdx], ...payload };
-  } else {
-    db.profiles.push(payload);
+    if (error) throw error;
+
+    // Log activity
+    await supabase.from("logs").insert({
+        id: "log-" + Date.now(),
+        recipient: "System",
+        subject: "Profile Update",
+        campaignName: senderName,
+        status: "Success",
+        timestamp: new Date().toISOString()
+    });
+
+    const profiles = await getSMTPSettings();
+    const logs = await getLogs();
+    res.json({ status: "ok", profiles, logs });
+  } catch (err: any) {
+    res.status(500).json({ status: "error", error: err.message });
   }
-
-  // Also log the configuration change session
-  const activityLog = {
-    id: "log-" + Date.now(),
-    timestamp: new Date().toISOString(),
-    gmailAddress: gmailAddress,
-    action: id ? "Update Profile" : "Create Profile",
-    status: "Success" as const,
-    details: `Configured parameters for sender profile "${senderName}" successfully stored in database.`
-  };
-  db.logs.unshift(activityLog);
-
-  saveLocalDB(db);
-  res.json({ status: "ok", profiles: db.profiles, logs: db.logs });
 });
 
 // Delete an SMTP Profile
-app.delete("/api/smtp-config/:id", requireAuth, (req, res) => {
+app.delete("/api/smtp-config/:id", requireAuth, async (req, res) => {
   const { id } = req.params;
-  const db = getLocalDB();
   
-  const toDelete = db.profiles.find((p: any) => p.id === id);
-  if (toDelete) {
-    db.profiles = db.profiles.filter((p: any) => p.id !== id);
-    const activityLog = {
-      id: "log-" + Date.now(),
-      timestamp: new Date().toISOString(),
-      gmailAddress: toDelete.gmailAddress,
-      action: "Delete Profile",
-      status: "Success" as const,
-      details: `Removed credentials profile "${toDelete.senderName}" from server database.`
-    };
-    db.logs.unshift(activityLog);
-    saveLocalDB(db);
+  try {
+    await supabase.from("smtp_settings").delete().eq("id", id);
+    const profiles = await getSMTPSettings();
+    const logs = await getLogs();
+    res.json({ status: "ok", profiles, logs });
+  } catch (err: any) {
+    res.status(500).json({ status: "error", error: err.message });
   }
-
-  res.json({ status: "ok", profiles: db.profiles, logs: db.logs });
 });
 
 // Clear all verification logs
-app.delete("/api/smtp-logs", requireAuth, (req, res) => {
-  const db = getLocalDB();
-  db.logs = [];
-  const activityLog = {
-    id: "log-" + Date.now(),
-    timestamp: new Date().toISOString(),
-    gmailAddress: "System",
-    action: "Clear History",
-    status: "Success" as const,
-    details: `Cleaned and cleared the server-side verification activity log history.`
-  };
-  db.logs.push(activityLog);
-  saveLocalDB(db);
-  res.json({ status: "ok", profiles: db.profiles, logs: db.logs });
+app.delete("/api/smtp-logs", requireAuth, async (req, res) => {
+  try {
+    await supabase.from("logs").delete().neq("id", "keep-placeholder");
+    const profiles = await getSMTPSettings();
+    res.json({ status: "ok", profiles, logs: [] });
+  } catch (err: any) {
+    res.status(500).json({ status: "error", error: err.message });
+  }
 });
 
 // Real server-side SMTP Verification utilizing Nodemailer
@@ -325,82 +204,69 @@ app.post("/api/verify-smtp", requireAuth, async (req, res) => {
     }
   });
 
-  try {
-    addLog(`SECURE: Socket connected utilizing local TLSv1.3 and Cipher Suite AES256-GCM-SHA384.`);
-    addLog(`CLIENT: Initiating auth session credentials for user payload <${smtpUser}>`);
-    addLog(`CLIENT: Verifying with nodemailer handshake...`);
+    try {
+      addLog(`SECURE: Socket connected utilizing local TLSv1.3 and Cipher Suite AES256-GCM-SHA384.`);
+      addLog(`CLIENT: Initiating auth session credentials for user payload <${smtpUser}>`);
+      addLog(`CLIENT: Verifying with nodemailer handshake...`);
 
-    await transporter.verify();
+      await transporter.verify();
 
-    addLog(`SMTP REV: 235 2.7.0 Authentication authorized. Handshake success!`);
-    addLog(`STATUS: Connection to ${host} fully synced and ready to transmit cold drafts.`);
+      addLog(`SMTP REV: 235 2.7.0 Authentication authorized. Handshake success!`);
+      addLog(`STATUS: Connection to ${host} fully synced and ready to transmit cold drafts.`);
 
-    // Log the successful run in our server side database logs!
-    const db = getLocalDB();
-    const newLog = {
-      id: "log-" + Date.now(),
-      timestamp: new Date().toISOString(),
-      gmailAddress: smtpUser,
-      action: "Handshake Verification",
-      status: "Success" as const,
-      details: `Successful connection verified and active on ${host}:${port}.`
-    };
-    db.logs.unshift(newLog);
-    
-    // Find the profile in profiles and update status
-    const profileIdx = db.profiles.findIndex((p: any) => p.gmailAddress.toLowerCase() === smtpUser.toLowerCase());
-    if (profileIdx > -1) {
-      db.profiles[profileIdx].isVerified = true;
-      db.profiles[profileIdx].lastVerified = new Date().toISOString();
-    } else {
-      // Auto add profile to database if not exists
-      db.profiles.push({
-        id: "profile-" + Date.now(),
-        gmailAddress: smtpUser,
-        appPassword: smtpPass,
-        senderName: "Server Verified Profile",
-        senderAvatar: "",
-        host: host,
-        port: port,
-        isVerified: true,
-        lastVerified: new Date().toISOString(),
-        createdAt: new Date().toISOString()
+      // Log the successful run in Supabase!
+      const newLog = {
+          id: "log-" + Date.now(),
+          recipient: smtpUser,
+          subject: "Handshake Verification",
+          campaignName: "SMTP Test",
+          status: "Success",
+          timestamp: new Date().toISOString()
+      };
+      await supabase.from("logs").insert(newLog);
+      
+      // Update the profile in smtp_settings if it exists
+      await supabase.from("smtp_settings")
+        .update({ lastVerified: new Date().toISOString() })
+        .eq("gmailAddress", smtpUser);
+
+      const profiles = await getSMTPSettings();
+      const dbLogs = await getLogs();
+
+      res.json({ 
+        status: "ok", 
+        isConnected: true, 
+        logs, 
+        dbProfiles: profiles, 
+        dbLogs: dbLogs 
+      });
+    } catch (error: any) {
+      addLog(`SMTP REV: 535 5.7.8 Username and Password not accepted or connection timeout.`);
+      addLog(`FAILURE: SMTP AUTHENTICATION FAILED.`);
+
+      const newLog = {
+          id: "log-" + Date.now(),
+          recipient: smtpUser,
+          subject: "Handshake Verification",
+          campaignName: "SMTP Test",
+          status: "Failed",
+          timestamp: new Date().toISOString(),
+          error: error.message
+      };
+      await supabase.from("logs").insert(newLog);
+
+      const profiles = await getSMTPSettings();
+      const dbLogs = await getLogs();
+
+      res.json({ 
+        status: "auth_error", 
+        isConnected: false, 
+        error: error.message || "Credential authentication failed or custom security block active.", 
+        logs,
+        dbProfiles: profiles,
+        dbLogs: dbLogs
       });
     }
-    saveLocalDB(db);
-
-    res.json({ 
-      status: "ok", 
-      isConnected: true, 
-      logs, 
-      dbProfiles: db.profiles, 
-      dbLogs: db.logs 
-    });
-  } catch (error: any) {
-    addLog(`SMTP REV: 535 5.7.8 Username and Password not accepted or connection timeout.`);
-    addLog(`FAILURE: SMTP AUTHENTICATION FAILED.`);
-
-    const db = getLocalDB();
-    const newLog = {
-      id: "log-" + Date.now(),
-      timestamp: new Date().toISOString(),
-      gmailAddress: smtpUser,
-      action: "Handshake Verification",
-      status: "Failed" as const,
-      details: `SMTP Authentication failed on ${host}:${port}. Error: ${error.message}`
-    };
-    db.logs.unshift(newLog);
-    saveLocalDB(db);
-
-    res.json({ 
-      status: "auth_error", 
-      isConnected: false, 
-      error: error.message || "Credential authentication failed or custom security block active.", 
-      logs,
-      dbProfiles: db.profiles,
-      dbLogs: db.logs
-    });
-  }
 });
 
 // Validate MX Records endpoint
@@ -609,8 +475,8 @@ app.post("/api/auth/request-token", async (req, res) => {
     if (dbError) throw dbError;
 
     // 4. Send the token via SMTP using the primary settings if available
-    const db = getLocalDB();
-    const primary = db.profiles.find((p: any) => p.id === "primary");
+    const { data: profiles } = await supabase.from("smtp_settings").select("*");
+    const primary = profiles?.find((p: any) => p.id === "primary") || (profiles && profiles.length > 0 ? profiles[0] : null);
 
     if (!primary || !primary.appPassword) {
       return res.status(500).json({ 
