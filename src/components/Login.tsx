@@ -36,9 +36,16 @@ export default function Login({ onLogin }: LoginProps) {
         setStep('token');
       } else {
         setError(data.error || 'Failed to send token.');
+        // Refresh captcha on failure
+        setCaptcha({ a: Math.floor(Math.random() * 9) + 1, b: Math.floor(Math.random() * 9) + 1 });
+        setCaptchaAnswer('');
+        setIsCaptchaSolved(false);
       }
     } catch (err) {
       setError('Connection error. Please try again.');
+      setCaptcha({ a: Math.floor(Math.random() * 9) + 1, b: Math.floor(Math.random() * 9) + 1 });
+      setCaptchaAnswer('');
+      setIsCaptchaSolved(false);
     } finally {
       setIsLoading(false);
     }
@@ -118,8 +125,11 @@ export default function Login({ onLogin }: LoginProps) {
                 style={{ mixBlendMode: 'overlay' }}
               />
             </div>
-            <h1 className="text-2xl font-bold text-white tracking-tight font-title">CampSec Protocol</h1>
-            <p className="text-neutral-500 text-sm mt-1">Authorized Entry Required</p>
+            <div className="flex flex-col items-center">
+              <h1 className="text-3xl font-black text-white tracking-tighter uppercase font-title leading-none">CampSec</h1>
+              <span className="text-xs text-red-500 font-mono font-bold tracking-[0.3em] uppercase mt-1">Protocol</span>
+            </div>
+            <p className="text-neutral-500 text-[10px] uppercase tracking-widest mt-4 font-medium opacity-60">Authentication Required</p>
           </div>
 
           <AnimatePresence mode="wait">
@@ -242,7 +252,12 @@ export default function Login({ onLogin }: LoginProps) {
                   <div className="flex gap-3 pt-2">
                     <button 
                       type="button"
-                      onClick={() => setStep('email')}
+                      onClick={() => {
+                        setStep('email');
+                        setCaptcha({ a: Math.floor(Math.random() * 9) + 1, b: Math.floor(Math.random() * 9) + 1 });
+                        setCaptchaAnswer('');
+                        setIsCaptchaSolved(false);
+                      }}
                       className="flex-1 bg-neutral-800 hover:bg-neutral-700 text-white font-medium py-3 px-4 rounded-xl transition-all active:scale-[0.98]"
                       disabled={isLoading}
                     >

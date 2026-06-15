@@ -1,6 +1,8 @@
 {
-  "name": "Cold Email Campaign Manager",
-  "description": "A dark SaaS email marketing dashboard with sidebar navigation, robust metrics, template builders, live send logs, recipient tags, and SMTP settings.",
+  "name": "CampSec",
+  "description": "Secure Outreach & Security Verification Protocol",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

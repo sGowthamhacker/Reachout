@@ -16,6 +16,15 @@ const app = express();
 app.use(express.json());
 app.use(cookieParser());
 
+// NO-CACHE MIDDLEWARE
+app.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+  res.set('Surrogate-Control', 'no-store');
+  next();
+});
+
 const resolveMxAsync = promisify(dns.resolveMx);
 
 // Supabase client for backend use
@@ -578,8 +587,8 @@ app.post("/api/auth/request-token", async (req, res) => {
     return res.status(403).json({ status: "error", error: "Unauthorized email address." });
   }
 
-  if (!checkRateLimit(email)) {
-    return res.status(429).json({ status: "error", error: "Too many requests. Please wait 5 minutes." });
+  if (!checkRateLimit(email, 10, 10 * 60 * 1000)) {
+    return res.status(429).json({ status: "error", error: "Too many requests. Please wait 10 minutes." });
   }
 
   try {
@@ -652,7 +661,7 @@ app.post("/api/auth/verify-token", async (req, res) => {
     return res.status(403).json({ status: "error", error: "Unauthorized email address." });
   }
 
-  if (!checkRateLimit(email, 5, 1 * 60 * 1000)) { // Slightly higher limit for verification (5 attempts/min)
+  if (!checkRateLimit(email, 10, 60 * 1000)) { 
     return res.status(429).json({ status: "error", error: "Too many failed attempts. Please wait." });
   }
 

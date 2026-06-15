@@ -622,7 +622,10 @@ export default function App() {
                 style={{ mixBlendMode: 'overlay' }}
               />
             </div>
-            <span className="text-white font-bold text-xl tracking-tight font-title">CampSec</span>
+            <div className="flex flex-col -space-y-1">
+              <span className="text-white font-black text-lg tracking-tighter uppercase font-title leading-tight">CampSec</span>
+              <span className="text-[9px] text-red-500 font-mono font-bold tracking-[0.2em] uppercase opacity-80">Protocol</span>
+            </div>
           </div>
           <button 
             onClick={() => setIsSidebarOpen(!isSidebarOpen)}
