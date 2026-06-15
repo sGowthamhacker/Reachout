@@ -1,0 +1,70 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React from 'react';
+import { 
+  LayoutDashboard, 
+  PenTool, 
+  Send, 
+  FileCode, 
+  History,
+  ShieldCheck
+} from 'lucide-react';
+import { SMTPSettings } from '../types';
+
+interface SidebarProps {
+  activeTab: string;
+  setActiveTab: (tab: string) => void;
+  smtpSettings: SMTPSettings;
+  isConnected: boolean;
+}
+
+export default function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
+  const menuItems = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'compose', label: 'Compose', icon: PenTool },
+    { id: 'mx-valid', label: 'MX Validator', icon: ShieldCheck },
+    { id: 'campaigns', label: 'Campaigns', icon: Send },
+    { id: 'templates', label: 'Templates', icon: FileCode },
+    { id: 'logs', label: 'Send Logs', icon: History },
+  ];
+
+  return (
+    <aside 
+      id="app-sidebar"
+      className="w-full h-full bg-[#111111] flex flex-col shrink-0 select-none"
+    >
+      <div className="flex-1 py-4">
+        {/* Navigation Menu */}
+        <nav className="px-3 space-y-1">
+          {menuItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                id={`nav-${item.id}`}
+                onClick={() => setActiveTab(item.id)}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors group ${
+                  isActive
+                    ? 'bg-neutral-800/50 text-white border border-neutral-700/50 shadow-sm'
+                    : 'text-neutral-400 hover:text-white hover:bg-neutral-800/30 border border-transparent'
+                }`}
+              >
+                <Icon className={`w-5 h-5 ${isActive ? 'text-red-500' : 'text-neutral-500'}`} />
+                <span>{item.label}</span>
+                {item.id === 'compose' && (
+                  <span className="ml-auto text-[10px] bg-red-500/10 text-red-500 px-1.5 py-0.5 rounded font-mono border border-red-500/20">
+                    LIVE
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+    </aside>
+  );
+}

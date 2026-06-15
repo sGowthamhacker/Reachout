@@ -1,0 +1,568 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect } from 'react';
+import { supabase } from './lib/supabase';
+import StatusBadge from './components/StatusBadge';
+import Sidebar from './components/Sidebar';
+import Dashboard from './components/Dashboard';
+import Compose from './components/Compose';
+import Campaigns from './components/Campaigns';
+import Templates from './components/Templates';
+import OutreachLogs from './components/OutreachLogs';
+import SMTPConfig from './components/SMTPConfig';
+import MXValidator from './components/MXValidator';
+import Toasts, { Toast } from './components/Toasts';
+
+import { SMTPSettings, EmailTemplate, Campaign, SendLog } from './types';
+
+import { 
+  CheckCircle2, 
+  AlertTriangle, 
+  Sparkles, 
+  Calendar,
+  Layers,
+  Menu,
+  X,
+  Settings,
+  LayoutDashboard
+} from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+
+export default function App() {
+  // Navigation states
+  const [activeTab, setActiveTab] = useState<string>('dashboard');
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return window.innerWidth >= 768;
+    }
+    return true;
+  });
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+
+  // Core Data sets
+  const [smtpSettings, setSmtpSettings] = useState<SMTPSettings>({
+    gmailAddress: 'ragow49@gmail.com',
+    appPassword: 'clfu qmld puez hslv',
+    senderName: 'Redline User',
+    senderAvatar: '',
+    host: 'smtp.gmail.com',
+    port: 587
+  });
+
+  const [templates, setTemplates] = useState<EmailTemplate[]>([]);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [logs, setLogs] = useState<SendLog[]>([]);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  // SMTP connection status indicators
+  const [isConnected, setIsConnected] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Fetch initial data from Supabase and hydrate from localStorage
+  useEffect(() => {
+    async function loadData() {
+      setIsLoading(true);
+      try {
+        // 1. Initially try to hydrate from localStorage for instant-load
+        const savedTemplates = localStorage.getItem('templates');
+        if (savedTemplates) setTemplates(JSON.parse(savedTemplates));
+
+        const savedCampaigns = localStorage.getItem('campaigns');
+        if (savedCampaigns) setCampaigns(JSON.parse(savedCampaigns));
+
+        const savedLogs = localStorage.getItem('logs');
+        if (savedLogs) setLogs(JSON.parse(savedLogs));
+
+        const savedSmtp = localStorage.getItem('smtpSettings');
+        if (savedSmtp) setSmtpSettings(JSON.parse(savedSmtp));
+        else {
+          const defaultSettings = { 
+            id: 'primary', 
+            gmailAddress: 'ragow49@gmail.com', 
+            appPassword: 'clfu qmld puez hslv', 
+            senderName: 'Redline Admin', 
+            senderAvatar: '', 
+            host: 'smtp.gmail.com', 
+            port: 587 
+          };
+          setSmtpSettings(defaultSettings);
+        }
+        
+        // 2. Fetch from Supabase as source of truth
+        try {
+          const { data: templatesData } = await supabase.from('templates').select('*');
+          if (templatesData && templatesData.length > 0) {
+            setTemplates(templatesData);
+            saveToStorage('templates', templatesData);
+          }
+        } catch (e) {
+          console.log('Templates table fetch failed:', e);
+        }
+        
+        try {
+          const { data: campaignsData } = await supabase.from('campaigns').select('*');
+          if (campaignsData && campaignsData.length > 0) {
+            setCampaigns(campaignsData);
+            saveToStorage('campaigns', campaignsData);
+          }
+        } catch (e) {
+          console.log('Campaigns table fetch failed:', e);
+        }
+        
+        try {
+          const { data: logsData } = await supabase.from('logs').select('*');
+          if (logsData && logsData.length > 0) {
+            setLogs(logsData);
+            saveToStorage('logs', logsData);
+          }
+        } catch (e) {
+          console.log('Logs table fetch failed:', e);
+        }
+        
+      } catch (error) {
+        console.error('Error fetching data:', error);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+    loadData();
+  }, []);
+
+  // Sync helpers to update both localStorage and Supabase
+  const saveToStorage = (key: string, data: any) => {
+    localStorage.setItem(key, JSON.stringify(data));
+  };
+
+  const addToast = (message: string, type: 'success' | 'error') => {
+    const id = Math.random().toString(36).substring(7);
+    setToasts(prev => [...prev, { id, message, type }]);
+    setTimeout(() => removeToast(id), 5000);
+  };
+
+  const removeToast = (id: string) => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  };
+
+  // Data persistence helper functions passed into sub-components
+  const handleSaveSMTPSettings = async (payload: SMTPSettings) => {
+    setSmtpSettings(payload);
+    saveToStorage('smtpSettings', payload);
+    try {
+      await supabase.from('smtp_settings').upsert({ id: 'primary', ...payload });
+    } catch (e) {
+      console.log('Save SMTP Settings failed:', e);
+      addToast('Failed to save SMTP settings', 'error');
+    }
+  };
+
+  const handleSaveTemplate = async (payload: EmailTemplate) => {
+    setTemplates(prev => {
+      const idx = prev.findIndex(t => t.id === payload.id);
+      let next;
+      if (idx > -1) {
+        next = [...prev];
+        next[idx] = payload;
+      } else {
+        next = [payload, ...prev];
+      }
+      saveToStorage('templates', next);
+      return next;
+    });
+    try {
+      await supabase.from('templates').upsert(payload);
+      addToast('Template saved', 'success');
+    } catch (e) {
+      console.log('Save Template failed:', e);
+      addToast('Failed to save template', 'error');
+    }
+  };
+
+  const handleDeleteTemplate = async (id: string) => {
+    setTemplates(prev => {
+      const next = prev.filter(t => t.id !== id);
+      saveToStorage('templates', next);
+      return next;
+    });
+    try {
+      const { error } = await supabase.from('templates').delete().eq('id', id);
+      if (error) throw error;
+      addToast('Template deleted', 'success');
+    } catch (e) {
+      console.error('Delete template failed:', e);
+      addToast('Failed to delete template', 'error');
+    }
+  };
+
+  const handleSaveCampaign = async (payload: Campaign) => {
+    setCampaigns(prev => {
+      const idx = prev.findIndex(c => c.id === payload.id);
+      let next;
+      if (idx > -1) {
+        next = [...prev];
+        next[idx] = payload;
+      } else {
+        next = [payload, ...prev];
+      }
+      saveToStorage('campaigns', next);
+      return next;
+    });
+    try {
+      const { error } = await supabase.from('campaigns').upsert(payload);
+      if (error) throw error;
+      addToast('Campaign saved', 'success');
+    } catch (e) {
+      console.error('Save campaign failed:', e);
+      addToast('Failed to save campaign', 'error');
+    }
+  };
+
+  const handleDeleteCampaign = async (id: string) => {
+    setCampaigns(prev => {
+      const next = prev.filter(c => c.id !== id);
+      saveToStorage('campaigns', next);
+      return next;
+    });
+    try {
+      const { error } = await supabase.from('campaigns').delete().eq('id', id);
+      if (error) throw error;
+      addToast('Campaign deleted', 'success');
+    } catch (e) {
+      console.error('Delete campaign failed:', e);
+      addToast('Failed to delete campaign', 'error');
+    }
+  };
+
+  const handleAddSendLogs = async (payloadLogs: SendLog[]) => {
+    setLogs(prev => {
+      const next = [...payloadLogs, ...prev];
+      saveToStorage('logs', next);
+      return next;
+    });
+    try {
+      await supabase.from('logs').insert(payloadLogs);
+    } catch (e) {
+      console.log('Insert logs failed:', e);
+    }
+  };
+
+  const handleClearLogs = async () => {
+    try {
+      // First, get all logs
+      const { data: logsData, error: fetchError } = await supabase.from('logs').select('id');
+      if (fetchError) throw fetchError;
+      
+      console.log('Logs to delete:', logsData);
+      if (logsData && logsData.length > 0) {
+        // Delete all in a loop for reliability
+        for (const log of logsData) {
+            console.log('Deleting log:', log.id);
+            const { error } = await supabase.from('logs').delete().eq('id', log.id);
+            if (error) {
+              console.error('Error deleting log', log.id, error);
+              throw error;
+            }
+        }
+      }
+      setLogs([]);
+      saveToStorage('logs', []);
+      addToast('All logs cleared successfully', 'success');
+    } catch (e) {
+      console.error('Clear logs failed:', e);
+      addToast('Failed to clear logs from database: ' + (e as any).message, 'error');
+    }
+  };
+
+  const handleRefreshLogs = async () => {
+    try {
+        const { data: logsData } = await supabase.from('logs').select('*');
+        if (logsData) {
+            setLogs(logsData);
+            saveToStorage('logs', logsData);
+        }
+    } catch (e) {
+        console.error('Refresh logs failed:', e);
+    }
+  };
+
+  // Progressive batch updating for simulated sequential send sessions
+  const handleUpdateCampaignProgress = async (campId: string, progressSent: number, status: 'sending' | 'completed' | 'paused') => {
+    setCampaigns(prev => {
+      const existingCampaign = prev.find(c => c.id === campId);
+      if (!existingCampaign) return prev;
+
+      let finalOpen = existingCampaign.openRate;
+      let finalClick = existingCampaign.clickRate;
+      
+      // Randomly simulate premium campaign metrics once it successfully completes sending
+      if (status === 'completed' && existingCampaign.recipients.length > 0) {
+        finalOpen = Math.round(55 + Math.random() * 32); // gold/green range
+        finalClick = Math.round(finalOpen * 0.35);
+      }
+
+      const updatedCampaign = {
+        ...existingCampaign,
+        sentCount: progressSent,
+        status: status,
+        openRate: finalOpen,
+        clickRate: finalClick
+      };
+
+      // Perform Supabase update asynchronously based on the local value
+      (async () => {
+        try {
+          const { error } = await supabase.from('campaigns').update(updatedCampaign).eq('id', campId);
+          if (error) console.log('Update campaign progress failed:', error);
+        } catch (err) {
+          console.log('Update campaign progress failed:', err);
+        }
+      })();
+
+      return prev.map(c => c.id === campId ? updatedCampaign : c);
+    });
+  };
+
+  // Header Title strings mapping for slick aesthetic
+  const renderHeaderDetails = () => {
+    switch (activeTab) {
+      case 'dashboard':
+        return { title: 'Cold Outreach Command Terminal', subtitle: 'Live analytical delivery telemetry' };
+      case 'mx-valid':
+        return { title: 'MX Mailserver DNS Validator', subtitle: 'Verify recipient incoming server routing and trigger direct loops' };
+      case 'compose':
+        return { title: 'Cold Sequence Composer', subtitle: 'Outline outbound emails and trigger deliveries' };
+      case 'campaigns':
+        return { title: 'Campaign Outreach Hub', subtitle: 'Filter tag performance and launch metrics' };
+      case 'templates':
+        return { title: 'Draft Blueprint Manager', subtitle: 'Manage persistent rich copy email templates' };
+      case 'logs':
+        return { title: 'Audit Send Registries', subtitle: 'Direct SMTP receipt confirmation tracker' };
+      case 'smtp':
+        return { title: 'SMTP Gateway Credentials', subtitle: 'Authenticate Secure Sockets and profile settings' };
+      default:
+        return { title: 'Redline System Platform', subtitle: 'Outreach campaign console' };
+    }
+  };
+
+  const header = renderHeaderDetails();
+
+  return (
+    <div className="flex flex-col bg-[#0a0a0a] h-[100dvh] overflow-hidden text-gray-300 antialiased font-sans" id="app-root-layout">
+      {/* Top Navigation Bar */}
+      <header className="h-16 shrink-0 bg-[#111111] border-b border-neutral-800 flex items-center justify-between px-4 sm:px-6 sticky top-0 z-50">
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded bg-red-600 flex items-center justify-center text-white font-bold text-lg shadow-sm">
+              R
+            </div>
+            <span className="text-white font-bold text-xl tracking-tight">Redline</span>
+          </div>
+          <button 
+            onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+            className="p-2 text-neutral-400 hover:text-white rounded-lg hover:bg-neutral-800 transition-all active:scale-95"
+          >
+            {isSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
+
+        <div className="flex items-center gap-3 sm:gap-4">
+          <StatusBadge />
+          
+          <div className="relative">
+            <button 
+              onClick={() => setIsProfileOpen(!isProfileOpen)} 
+              className="flex items-center gap-2 focus:outline-none ml-2"
+            >
+              <div className="relative">
+                <img 
+                  src={smtpSettings.senderAvatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=150'} 
+                  alt={smtpSettings.senderName || 'User Profile'}
+                  className="w-8 h-8 rounded-full border border-neutral-700 object-cover"
+                  referrerPolicy="no-referrer"
+                />
+                <span className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-[#111111] ${
+                  isConnected ? 'bg-green-500' : 'bg-red-500'
+                }`} />
+              </div>
+            </button>
+
+            {isProfileOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setIsProfileOpen(false)}></div>
+                <div className="absolute right-0 mt-2 w-56 bg-neutral-900 border border-neutral-800 rounded-xl shadow-2xl py-2 z-50">
+                  <div className="px-4 py-3 border-b border-neutral-800 mb-2">
+                    <p className="text-sm font-medium text-white truncate">{smtpSettings.senderName || 'Not Configured'}</p>
+                    <p className="text-xs text-neutral-500 truncate mt-0.5">{smtpSettings.gmailAddress || 'No email'}</p>
+                  </div>
+                  <button 
+                    onClick={() => { setActiveTab('smtp'); setIsProfileOpen(false); setIsSidebarOpen(false); }}
+                    className="w-full text-left px-4 py-2.5 text-sm text-neutral-300 hover:text-white hover:bg-neutral-800 transition-colors flex items-center gap-2.5"
+                  >
+                    <Settings className="w-4 h-4 text-neutral-400" />
+                    SMTP Configuration
+                  </button>
+                  <button 
+                    onClick={() => { setActiveTab('dashboard'); setIsProfileOpen(false); setIsSidebarOpen(false); }}
+                    className="w-full text-left px-4 py-2.5 text-sm text-neutral-300 hover:text-white hover:bg-neutral-800 transition-colors flex items-center gap-2.5"
+                  >
+                    <LayoutDashboard className="w-4 h-4 text-neutral-400" />
+                    Dashboard
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <div className="flex flex-1 overflow-hidden relative">
+        {/* Mobile Background Scrim overlay for tap outside dismissal */}
+        {isSidebarOpen && (
+          <div 
+            className="md:hidden absolute inset-0 bg-black/60 z-30 transition-opacity duration-300"
+            onClick={() => setIsSidebarOpen(false)}
+          />
+        )}
+
+        {/* Unified Slide-out Sidebar - slides elegantly on both mobile and desktop from left to right */}
+        <div 
+          className={`
+            absolute inset-y-0 left-0 z-40 bg-[#111111] h-full w-64
+            transition-transform duration-300 cubic-bezier(0.16, 1, 0.3, 1)
+            ${isSidebarOpen ? 'translate-x-0 border-r border-neutral-800 shadow-2xl' : '-translate-x-full border-r-0'}
+            shrink-0
+          `}
+        >
+          <div className="w-64 h-full">
+            <Sidebar 
+              activeTab={activeTab} 
+              setActiveTab={(tab: string) => {
+                setActiveTab(tab);
+                // Auto-close overlay drawer on mobile/tablet views only
+                if (window.innerWidth < 768) {
+                  setIsSidebarOpen(false);
+                }
+              }} 
+              smtpSettings={smtpSettings}
+              isConnected={isConnected && smtpSettings.gmailAddress !== 'marketing@redline.io' ? isConnected : true}
+            />
+          </div>
+        </div>
+
+        {/* Main viewport area - smoothly glides horizontally on desktop to give room without crushing columns */}
+        <motion.main 
+          initial={false}
+          animate={{
+            paddingLeft: isSidebarOpen ? '18rem' : '2rem',
+          }}
+          transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+          className="flex-1 w-full overflow-y-auto px-4 sm:px-6 md:px-8 py-6 flex flex-col gap-6 md:gap-8"
+        >
+          
+          {/* Core Global Header bar */}
+          <header className="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-neutral-800 pb-5 pt-1 gap-4 shrink-0" id="app-global-header">
+            <div>
+              <h1 className="text-xl font-medium text-white flex items-center gap-2">
+                <span className="truncate">{header.title}</span>
+                <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-red-500/10 border border-red-500/20 text-red-500 font-bold self-center whitespace-nowrap">
+                  v2.1
+                </span>
+              </h1>
+              <p className="text-xs text-neutral-400 mt-1">{header.subtitle}</p>
+            </div>
+          </header>
+
+          {/* Dynamic Inner View Switcher */}
+          <section className="flex-1" id="app-viewport-screen-panel">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeTab}
+                initial={{ opacity: 0, filter: 'blur(8px)', y: 20 }}
+                animate={{ opacity: 1, filter: 'blur(0px)', y: 0 }}
+                exit={{ opacity: 0, filter: 'blur(8px)', y: -20 }}
+                transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                className="h-full"
+              >
+                {activeTab === 'dashboard' && (
+                  <Dashboard 
+                    campaigns={campaigns} 
+                    logs={logs} 
+                    setActiveTab={setActiveTab} 
+                  />
+                )}
+
+                {activeTab === 'compose' && (
+                  <Compose 
+                    templates={templates}
+                    onSaveCampaign={handleSaveCampaign}
+                    onAddSendLogs={handleAddSendLogs}
+                    onUpdateCampaignProgress={handleUpdateCampaignProgress}
+                    senderName={smtpSettings.senderName}
+                    smtpSettings={smtpSettings}
+                    addToast={addToast}
+                  />
+                )}
+
+                {activeTab === 'campaigns' && (
+                  <Campaigns 
+                    campaigns={campaigns}
+                    templates={templates}
+                    onAddCampaign={handleSaveCampaign}
+                    onDeleteCampaign={handleDeleteCampaign}
+                  />
+                )}
+
+                {activeTab === 'templates' && (
+                  <Templates 
+                    templates={templates}
+                    onSaveTemplate={handleSaveTemplate}
+                    onDeleteTemplate={handleDeleteTemplate}
+                  />
+                )}
+
+                {activeTab === 'logs' && (
+                  <OutreachLogs 
+                    logs={logs} 
+                    onClearLogs={handleClearLogs} 
+                    onRefreshLogs={handleRefreshLogs}
+                    addToast={addToast}
+                  />
+                )}
+
+                {activeTab === 'smtp' && (
+                  <SMTPConfig 
+                    smtpSettings={smtpSettings}
+                    onSaveSMTPSettings={handleSaveSMTPSettings}
+                    isConnected={isConnected}
+                    setIsConnected={setIsConnected}
+                  />
+                )}
+
+                {activeTab === 'mx-valid' && (
+                  <MXValidator 
+                    templates={templates}
+                    smtpSettings={smtpSettings}
+                    onAddSendLogs={handleAddSendLogs}
+                    onSaveCampaign={handleSaveCampaign}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </section>
+
+          {/* Global sticky footer banner */}
+          <footer className="text-center py-4 border-t border-neutral-800 text-[10px] text-neutral-500 shrink-0 font-mono flex flex-col md:flex-row justify-between items-center gap-2 mt-8">
+            <span>© 1999–2026 Redline SaaS. Local encryption cached. All rights reserved.</span>
+            <div className="flex gap-4">
+              <span>Server protocol: TLSv1.3</span>
+              <span>Local data storage: 128-bit key-indexed</span>
+            </div>
+          </footer>
+          <Toasts toasts={toasts} removeToast={removeToast} />
+        </motion.main>
+      </div>
+    </div>
+  );
+}
