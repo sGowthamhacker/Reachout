@@ -24,6 +24,7 @@ interface MXValidatorProps {
   smtpSettings: SMTPSettings;
   onAddSendLogs: (logs: SendLog[]) => void;
   onSaveCampaign: (campaign: Campaign) => void;
+  addToast: (message: string, type: 'success' | 'error') => void;
 }
 
 interface ValidationResult {
@@ -36,7 +37,8 @@ export default function MXValidator({
   templates, 
   smtpSettings, 
   onAddSendLogs,
-  onSaveCampaign 
+  onSaveCampaign,
+  addToast
 }: MXValidatorProps) {
   const [rawEmails, setRawEmails] = useState('');
   const [isValidating, setIsValidating] = useState(false);
@@ -45,6 +47,7 @@ export default function MXValidator({
   const [sendingState, setSendingState] = useState<'idle' | 'sending' | 'completed'>('idle');
   const [sentCount, setSentCount] = useState(0);
   const [logsList, setLogsList] = useState<SendLog[]>([]);
+  const [confirmSend, setConfirmSend] = useState(false);
 
   // Parse list of emails
   const parseEmails = (text: string): string[] => {
@@ -58,7 +61,7 @@ export default function MXValidator({
   const handleVerifyMX = async () => {
     const list = parseEmails(rawEmails);
     if (list.length === 0) {
-      alert('Please enter at least one valid-looking email address.');
+      addToast('Please enter at least one valid-looking email address.', 'error');
       return;
     }
 
@@ -107,16 +110,13 @@ export default function MXValidator({
   // Dispatch campaign/outbound mail sequence instantly
   const handleBulkSend = async () => {
     if (validEmails.length === 0) {
-      alert('No valid emails to send to.');
+      addToast('No valid emails to send to.', 'error');
       return;
     }
     if (!selectedTemplateId) {
-      alert('Please select an email template first.');
+      addToast('Please select an email template first.', 'error');
       return;
     }
-
-    const confirmSend = window.confirm(`Confirm sequence dispatch to all ${validEmails.length} valid addresses?`);
-    if (!confirmSend) return;
 
     setSendingState('sending');
     setSentCount(0);
@@ -355,23 +355,53 @@ export default function MXValidator({
             </div>
           </div>
 
-          <button
-            onClick={handleBulkSend}
-            disabled={validEmails.length === 0 || !selectedTemplateId || sendingState === 'sending'}
-            className="w-full h-11 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-medium rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-lg shadow-emerald-950/20"
-          >
-            {sendingState === 'sending' ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Sending ({sentCount} of {validEmails.length})</span>
-              </>
-            ) : (
-              <>
-                <Send className="w-4 h-4" />
-                <span>Launch outreach loop</span>
-              </>
-            )}
-          </button>
+          {confirmSend ? (
+            <div className="flex flex-col gap-2 p-3 bg-neutral-950 border border-neutral-800 rounded-xl animate-fadeIn">
+              <span className="text-xs text-amber-500 font-mono">Confirm sequence dispatch to all {validEmails.length} valid addresses?</span>
+              <div className="flex gap-2">
+                <button
+                  onClick={handleBulkSend}
+                  className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs rounded-lg cursor-pointer transition-colors"
+                >
+                  Yes, Dispatch
+                </button>
+                <button
+                  onClick={() => setConfirmSend(false)}
+                  className="flex-1 py-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-medium text-xs rounded-lg cursor-pointer transition-colors"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              onClick={() => {
+                if (validEmails.length === 0) {
+                  addToast('No valid emails to send to.', 'error');
+                  return;
+                }
+                if (!selectedTemplateId) {
+                  addToast('Please select an email template first.', 'error');
+                  return;
+                }
+                setConfirmSend(true);
+              }}
+              disabled={validEmails.length === 0 || !selectedTemplateId || sendingState === 'sending'}
+              className="w-full h-11 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-medium rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-lg shadow-emerald-950/20"
+            >
+              {sendingState === 'sending' ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Sending ({sentCount} of {validEmails.length})</span>
+                </>
+              ) : (
+                <>
+                  <Send className="w-4 h-4" />
+                  <span>Launch outreach loop</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
 
         {/* Local Dispatch Log Trackers */}

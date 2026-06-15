@@ -94,9 +94,17 @@ export default function App() {
         // 2. Fetch from Supabase as source of truth
         try {
           const { data: templatesData } = await supabase.from('templates').select('*');
-          if (templatesData && templatesData.length > 0) {
-            setTemplates(templatesData);
-            saveToStorage('templates', templatesData);
+          if (templatesData) {
+            if (templatesData.length === 0) {
+              // Auto-seed the 5 default security templates for our user
+              const { DEFAULT_SECURITY_TEMPLATES } = await import('./data/securityTemplates');
+              await supabase.from('templates').upsert(DEFAULT_SECURITY_TEMPLATES);
+              setTemplates(DEFAULT_SECURITY_TEMPLATES);
+              saveToStorage('templates', DEFAULT_SECURITY_TEMPLATES);
+            } else {
+              setTemplates(templatesData);
+              saveToStorage('templates', templatesData);
+            }
           }
         } catch (e) {
           console.log('Templates table fetch failed:', e);
@@ -104,7 +112,7 @@ export default function App() {
         
         try {
           const { data: campaignsData } = await supabase.from('campaigns').select('*');
-          if (campaignsData && campaignsData.length > 0) {
+          if (campaignsData) {
             setCampaigns(campaignsData);
             saveToStorage('campaigns', campaignsData);
           }
@@ -114,7 +122,7 @@ export default function App() {
         
         try {
           const { data: logsData } = await supabase.from('logs').select('*');
-          if (logsData && logsData.length > 0) {
+          if (logsData) {
             setLogs(logsData);
             saveToStorage('logs', logsData);
           }
@@ -129,6 +137,43 @@ export default function App() {
       }
     }
     loadData();
+
+    // Set up real-time subscriptions
+    const logsSubscription = supabase.channel('public:logs')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'logs' }, async () => {
+        const { data: logsData } = await supabase.from('logs').select('*');
+        if (logsData) {
+          setLogs(logsData);
+          saveToStorage('logs', logsData);
+        }
+      })
+      .subscribe();
+
+    const campaignsSubscription = supabase.channel('public:campaigns')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'campaigns' }, async () => {
+        const { data: campaignsData } = await supabase.from('campaigns').select('*');
+        if (campaignsData) {
+          setCampaigns(campaignsData);
+          saveToStorage('campaigns', campaignsData);
+        }
+      })
+      .subscribe();
+
+    const templatesSubscription = supabase.channel('public:templates')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'templates' }, async () => {
+        const { data: templatesData } = await supabase.from('templates').select('*');
+        if (templatesData) {
+          setTemplates(templatesData);
+          saveToStorage('templates', templatesData);
+        }
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(logsSubscription);
+      supabase.removeChannel(campaignsSubscription);
+      supabase.removeChannel(templatesSubscription);
+    };
   }, []);
 
   // Sync helpers to update both localStorage and Supabase
@@ -196,6 +241,26 @@ export default function App() {
     }
   };
 
+  const handleSeedTemplates = async () => {
+    try {
+      const { DEFAULT_SECURITY_TEMPLATES } = await import('./data/securityTemplates');
+      setTemplates(prev => {
+        // Prevent duplicate IDs
+        const filteredPrev = prev.filter(p => !DEFAULT_SECURITY_TEMPLATES.some(d => d.id === p.id));
+        const next = [...DEFAULT_SECURITY_TEMPLATES, ...filteredPrev];
+        saveToStorage('templates', next);
+        return next;
+      });
+
+      const { error } = await supabase.from('templates').upsert(DEFAULT_SECURITY_TEMPLATES);
+      if (error) throw error;
+      addToast('5 Security & VDP templates successfully imported / updated!', 'success');
+    } catch (e) {
+      console.error('Error seeding templates:', e);
+      addToast('Failed to seed templates to cloud database', 'error');
+    }
+  };
+
   const handleSaveCampaign = async (payload: Campaign) => {
     setCampaigns(prev => {
       const idx = prev.findIndex(c => c.id === payload.id);
@@ -250,25 +315,12 @@ export default function App() {
 
   const handleClearLogs = async () => {
     try {
-      // First, get all logs
-      const { data: logsData, error: fetchError } = await supabase.from('logs').select('id');
-      if (fetchError) throw fetchError;
+      // Clear logs from database in a single transaction with condition to satisfy Supabase's safe deletion rules
+      const { error } = await supabase.from('logs').delete().neq('id', '_');
+      if (error) throw error;
       
-      console.log('Logs to delete:', logsData);
-      if (logsData && logsData.length > 0) {
-        // Delete all in a loop for reliability
-        for (const log of logsData) {
-            console.log('Deleting log:', log.id);
-            const { error } = await supabase.from('logs').delete().eq('id', log.id);
-            if (error) {
-              console.error('Error deleting log', log.id, error);
-              throw error;
-            }
-        }
-      }
       setLogs([]);
       saveToStorage('logs', []);
-      addToast('All logs cleared successfully', 'success');
     } catch (e) {
       console.error('Clear logs failed:', e);
       addToast('Failed to clear logs from database: ' + (e as any).message, 'error');
@@ -519,6 +571,7 @@ export default function App() {
                     templates={templates}
                     onSaveTemplate={handleSaveTemplate}
                     onDeleteTemplate={handleDeleteTemplate}
+                    onSeedTemplates={handleSeedTemplates}
                   />
                 )}
 
@@ -546,6 +599,7 @@ export default function App() {
                     smtpSettings={smtpSettings}
                     onAddSendLogs={handleAddSendLogs}
                     onSaveCampaign={handleSaveCampaign}
+                    addToast={addToast}
                   />
                 )}
               </motion.div>

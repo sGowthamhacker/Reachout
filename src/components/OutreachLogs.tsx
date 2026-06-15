@@ -28,6 +28,7 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
   const [statusFilter, setStatusFilter] = useState<'all' | 'success' | 'failed'>('all');
   const [isClearing, setIsClearing] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   // Filter logs based on search and status
   const filteredLogs = logs.filter(log => {
@@ -44,10 +45,6 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
   });
 
   const handleClear = async () => {
-    if (!window.confirm('Are you absolutely sure you want to permanently delete ALL send logs?')) {
-      return;
-    }
-    
     setIsClearing(true);
     try {
       await onClearLogs();
@@ -58,6 +55,7 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
       addToast('Failed to clear logs', 'error');
     } finally {
       setIsClearing(false);
+      setConfirmClear(false);
     }
   };
 
@@ -89,7 +87,7 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
           <p className="text-sm text-neutral-400 mt-1">Real-time receipt diagnostics for past outreach sessions.</p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex gap-2 items-center">
             <button
             onClick={handleRefresh}
             disabled={isRefreshing}
@@ -97,18 +95,38 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
             >
             <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
             </button>
-            <button
-            id="clear-logs-btn"
-            onClick={handleClear}
-            disabled={isClearing || logs.length === 0}
-            className={`flex items-center justify-center gap-2 px-4 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
-                logs.length === 0 
-                ? 'opacity-50 cursor-not-allowed' 
-                : 'hover:border-red-500/50 hover:text-red-500 text-neutral-400'
-            }`}
-            >
-            {isClearing ? 'Clearing...' : <><Trash2 className="w-4 h-4" /> <span>Clear All</span></>}
-            </button>
+            {confirmClear ? (
+              <div className="flex gap-1.5 items-center bg-neutral-950 border border-neutral-800 p-1 rounded-lg animate-fadeIn">
+                <span className="text-xs text-red-500 font-mono px-2">Permanently delete ALL logs?</span>
+                <button
+                  onClick={handleClear}
+                  disabled={isClearing}
+                  className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-md text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  {isClearing ? 'Clearing...' : 'Yes, delete'}
+                </button>
+                <button
+                  onClick={() => setConfirmClear(false)}
+                  disabled={isClearing}
+                  className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 rounded-md text-xs font-semibold cursor-pointer transition-all"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+              id="clear-logs-btn"
+              onClick={() => setConfirmClear(true)}
+              disabled={isClearing || logs.length === 0}
+              className={`flex items-center justify-center gap-2 px-4 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                  logs.length === 0 
+                  ? 'opacity-50 cursor-not-allowed' 
+                  : 'hover:border-red-500/50 hover:text-red-500 text-neutral-400'
+              }`}
+              >
+              <Trash2 className="w-4 h-4" /> <span>Clear All</span>
+              </button>
+            )}
         </div>
       </div>
 

@@ -28,7 +28,7 @@ export default function Toasts({ toasts, removeToast }: ToastsProps) {
                 toast.type === 'success' ? 'bg-white text-black' : 'bg-red-500 text-white'
             }`}
           >
-            {toast.type === 'success' ? <CheckCircle2 className="w-5 h-5 text-green-500" /> : <AlertCircle className="w-5 h-5" />}
+            {toast.type === 'success' ? <CheckCircle2 className="w-5 h-5 text-green-500" fill="currentColor" stroke="white" /> : <AlertCircle className="w-5 h-5" />}
             <span className="text-sm font-medium">{toast.message}</span>
             <button onClick={() => removeToast(toast.id)} className="ml-2 opacity-50 hover:opacity-100">
               <X className="w-4 h-4" />
