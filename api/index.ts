@@ -32,7 +32,14 @@ const supabaseUrl = 'https://ebejguxqhdtoinbvfkhv.supabase.co';
 const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImViZWpndXhxaGR0b2luYnZma2h2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE0Mzk1MzYsImV4cCI6MjA5NzAxNTUzNn0.8rFfwol3d8Xbh9SAph4KOALcTnei5evfZ-PLCqeLvg4';
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
-const ALLOWED_EMAIL = process.env.ALLOWED_EMAIL || "bugtest999ktest2@gmail.com";
+const ALLOWED_EMAILS = (process.env.ALLOWED_EMAIL || "bugtest999ktest2@gmail.com,ragow49@gmail.com")
+  .split(",")
+  .map(e => e.trim().toLowerCase());
+
+function isAllowedEmail(email: string) {
+  if (!email) return false;
+  return ALLOWED_EMAILS.includes(email.trim().toLowerCase());
+}
 
 // AUTH MIDDLEWARE
 async function requireAuth(req: Request, res: Response, next: NextFunction) {
@@ -50,7 +57,7 @@ async function requireAuth(req: Request, res: Response, next: NextFunction) {
       .gt("expiresAt", new Date().toISOString())
       .maybeSingle();
 
-    if (error || !session || session.email !== ALLOWED_EMAIL) {
+    if (error || !session || !isAllowedEmail(session.email)) {
       return res.status(401).json({ status: "error", error: "Session invalid or expired." });
     }
 
@@ -449,11 +456,12 @@ function checkRateLimit(email: string, limit: number = 3, windowMs: number = 5 *
 app.post("/api/auth/request-token", async (req, res) => {
   const { email } = req.body;
 
-  if (email !== ALLOWED_EMAIL) {
+  const emailStr = email ? email.trim().toLowerCase() : "";
+  if (!isAllowedEmail(emailStr)) {
     return res.status(403).json({ status: "error", error: "Unauthorized email address." });
   }
 
-  if (!checkRateLimit(email, 10, 10 * 60 * 1000)) {
+  if (!checkRateLimit(emailStr, 10, 10 * 60 * 1000)) {
     return res.status(429).json({ status: "error", error: "Too many requests. Please wait 10 minutes." });
   }
 
@@ -523,11 +531,12 @@ app.post("/api/auth/request-token", async (req, res) => {
 app.post("/api/auth/verify-token", async (req, res) => {
   const { email, token } = req.body;
 
-  if (email !== ALLOWED_EMAIL) {
+  const emailStr = email ? email.trim().toLowerCase() : "";
+  if (!isAllowedEmail(emailStr)) {
     return res.status(403).json({ status: "error", error: "Unauthorized email address." });
   }
 
-  if (!checkRateLimit(email, 10, 60 * 1000)) { 
+  if (!checkRateLimit(emailStr, 10, 60 * 1000)) { 
     return res.status(429).json({ status: "error", error: "Too many failed attempts. Please wait." });
   }
 
@@ -590,7 +599,7 @@ app.get("/api/auth/session", async (req, res) => {
       .gt("expiresAt", new Date().toISOString())
       .maybeSingle();
 
-    if (error || !session || session.email !== ALLOWED_EMAIL) {
+    if (error || !session || !isAllowedEmail(session.email)) {
       return res.json({ authenticated: false });
     }
 
