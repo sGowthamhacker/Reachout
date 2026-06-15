@@ -43,13 +43,26 @@ export default function App() {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
 
   // Core Data sets
-  const [smtpSettings, setSmtpSettings] = useState<SMTPSettings>({
-    gmailAddress: 'ragow49@gmail.com',
-    appPassword: 'clfu qmld puez hslv',
-    senderName: 'Redline User',
-    senderAvatar: '',
-    host: 'smtp.gmail.com',
-    port: 587
+  const [smtpSettings, setSmtpSettings] = useState<SMTPSettings>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('smtpSettings');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && parsed.gmailAddress && !parsed.gmailAddress.includes('ragow') && !parsed.appPassword?.includes('clfu')) {
+            return parsed;
+          }
+        }
+      } catch (_) {}
+    }
+    return {
+      gmailAddress: 'bugtest999ktest2@gmail.com',
+      appPassword: '',
+      senderName: 'Admin',
+      senderAvatar: '',
+      host: 'smtp.gmail.com',
+      port: 587
+    };
   });
 
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
