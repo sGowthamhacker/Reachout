@@ -89,7 +89,7 @@ export default function App() {
         const savedLogs = localStorage.getItem('logs');
         if (savedLogs) setLogs(JSON.parse(savedLogs));
 
-        // Load active SMTP configuration directly from the database server
+        // Load active SMTP configuration directly from Supabase (shared cloud DB) first
         try {
           // Clear any outdated/cached localStorage keys containing stale mock profiles first
           const cachedSmtp = localStorage.getItem('smtpSettings');
@@ -97,30 +97,64 @@ export default function App() {
             localStorage.removeItem('smtpSettings');
           }
 
-          const res = await fetch('/api/smtp-config');
-          const data = await res.json();
-          if (data.status === 'ok' && data.profiles && data.profiles.length > 0) {
-            const primaryProfil = data.profiles.find((p: any) => p.id === 'primary') || data.profiles[0];
-            setSmtpSettings(primaryProfil);
-            saveToStorage('smtpSettings', primaryProfil);
-          } else {
-            const savedSmtp = localStorage.getItem('smtpSettings');
-            if (savedSmtp) {
-              setSmtpSettings(JSON.parse(savedSmtp));
-            } else {
-              setSmtpSettings({ 
-                id: 'primary', 
-                gmailAddress: 'bugtest999ktest2@gmail.com', 
-                appPassword: '', 
-                senderName: 'Admin', 
-                senderAvatar: '', 
-                host: 'smtp.gmail.com', 
-                port: 587 
+          // 1. Fetch from Supabase smtp_settings table
+          const { data: dbSmtp, error: dbSmtpError } = await supabase
+            .from('smtp_settings')
+            .select('*')
+            .eq('id', 'primary')
+            .maybeSingle();
+
+          if (dbSmtp && !dbSmtpError) {
+            const enrichedProfile = {
+              id: dbSmtp.id || 'primary',
+              gmailAddress: dbSmtp.gmailAddress || '',
+              appPassword: dbSmtp.appPassword || '',
+              senderName: dbSmtp.senderName || 'Admin',
+              senderAvatar: dbSmtp.senderAvatar || '',
+              host: dbSmtp.host || 'smtp.gmail.com',
+              port: Number(dbSmtp.port) || 587
+            };
+            setSmtpSettings(enrichedProfile);
+            saveToStorage('smtpSettings', enrichedProfile);
+
+            // Sync with local Express database server API so the backend nodemailer transporter can also reference it
+            try {
+              await fetch('/api/smtp-config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(enrichedProfile),
               });
+            } catch (syncErr) {
+              console.warn("Backend cache sync deferred:", syncErr);
+            }
+          } else {
+            // 2. Gratefully fallback to Local Express server File database
+            const res = await fetch('/api/smtp-config');
+            const data = await res.json();
+            if (data.status === 'ok' && data.profiles && data.profiles.length > 0) {
+              const primaryProfil = data.profiles.find((p: any) => p.id === 'primary') || data.profiles[0];
+              setSmtpSettings(primaryProfil);
+              saveToStorage('smtpSettings', primaryProfil);
+            } else {
+              // 3. Last fallback: Try localStorage or default placeholder
+              const savedSmtp = localStorage.getItem('smtpSettings');
+              if (savedSmtp) {
+                setSmtpSettings(JSON.parse(savedSmtp));
+              } else {
+                setSmtpSettings({ 
+                  id: 'primary', 
+                  gmailAddress: 'bugtest999ktest2@gmail.com', 
+                  appPassword: '', 
+                  senderName: 'Admin', 
+                  senderAvatar: '', 
+                  host: 'smtp.gmail.com', 
+                  port: 587 
+                });
+              }
             }
           }
         } catch (err) {
-          console.error("Failed to load active SMTP config from database server:", err);
+          console.error("Failed to load active SMTP config:", err);
           const savedSmtp = localStorage.getItem('smtpSettings');
           if (savedSmtp) {
             try {
