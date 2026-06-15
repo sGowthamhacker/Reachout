@@ -21,9 +21,10 @@ interface TemplatesProps {
   templates: EmailTemplate[];
   onSaveTemplate: (template: EmailTemplate) => void;
   onDeleteTemplate: (id: string) => void;
+  onSeedTemplates: () => void;
 }
 
-export default function Templates({ templates, onSaveTemplate, onDeleteTemplate }: TemplatesProps) {
+export default function Templates({ templates, onSaveTemplate, onDeleteTemplate, onSeedTemplates }: TemplatesProps) {
   const [editingTemplate, setEditingTemplate] = useState<EmailTemplate | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [showManageSets, setShowManageSets] = useState(false);
@@ -253,14 +254,25 @@ export default function Templates({ templates, onSaveTemplate, onDeleteTemplate 
               <p className="text-sm text-neutral-400 mt-1">Modular email blueprints saved in localStorage</p>
             </div>
             
-            <button
-              id="create-template-btn"
-              onClick={startCreate}
-              className="w-full sm:w-auto justify-center bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Create Template</span>
-            </button>
+            <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
+              <button
+                id="seed-templates-btn"
+                onClick={onSeedTemplates}
+                className="w-full sm:w-auto justify-center bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-gray-300 px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 cursor-pointer"
+              >
+                <Bookmark className="w-4 h-4 text-red-500" />
+                <span>Import Default Blueprints</span>
+              </button>
+
+              <button
+                id="create-template-btn"
+                onClick={startCreate}
+                className="w-full sm:w-auto justify-center bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Create Template</span>
+              </button>
+            </div>
           </div>
 
           {/* 3-Column Grid of templates */}

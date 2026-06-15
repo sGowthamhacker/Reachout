@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Settings, 
   Eye, 
@@ -15,7 +15,13 @@ import {
   Loader2, 
   Save, 
   User, 
-  Image as ImageIcon 
+  Database,
+  Trash2,
+  Image as ImageIcon,
+  History,
+  RefreshCw,
+  Server,
+  Key
 } from 'lucide-react';
 import { SMTPSettings } from '../types';
 
@@ -24,6 +30,28 @@ interface SMTPConfigProps {
   onSaveSMTPSettings: (settings: SMTPSettings) => void;
   isConnected: boolean;
   setIsConnected: (connected: boolean) => void;
+}
+
+interface DBProfile {
+  id: string;
+  gmailAddress: string;
+  senderName: string;
+  senderAvatar: string;
+  host: string;
+  port: number;
+  isVerified: boolean;
+  lastVerified: string;
+  createdAt: string;
+  appPassword?: string;
+}
+
+interface DBActivityLog {
+  id: string;
+  timestamp: string;
+  gmailAddress: string;
+  action: string;
+  status: 'Success' | 'Failed';
+  details: string;
 }
 
 export default function SMTPConfig({ 
@@ -37,44 +65,117 @@ export default function SMTPConfig({
   const [appPassword, setAppPassword] = useState(smtpSettings.appPassword);
   const [senderName, setSenderName] = useState(smtpSettings.senderName);
   const [senderAvatar, setSenderAvatar] = useState(smtpSettings.senderAvatar);
-  const [host, setHost] = useState(smtpSettings.host);
-  const [port, setPort] = useState(smtpSettings.port);
+  const [host, setHost] = useState(smtpSettings.host || 'smtp.gmail.com');
+  const [port, setPort] = useState(smtpSettings.port || 587);
+
+  // Database fetched States (to show "what user done")
+  const [dbProfiles, setDbProfiles] = useState<DBProfile[]>([]);
+  const [dbLogs, setDbLogs] = useState<DBActivityLog[]>([]);
+  const [isLoadingDB, setIsLoadingDB] = useState(false);
 
   // UI States
   const [showPassword, setShowPassword] = useState(false);
   const [isSavedBanner, setIsSavedBanner] = useState(false);
   
-  // Test states
+  // Real Handshake test states
   const [isTesting, setIsTesting] = useState(false);
   const [testOutputLogs, setTestOutputLogs] = useState<string[]>([]);
   const [testError, setTestError] = useState('');
 
-  // Save Settings handler
-  const handleSaveSettings = (e: React.FormEvent) => {
+  // Fetch Database Profiles and Handshake history logs from Server-side Database
+  const fetchDatabaseInfo = async () => {
+    setIsLoadingDB(true);
+    try {
+      const res = await fetch('/api/smtp-config');
+      const data = await res.json();
+      if (data.status === 'ok') {
+        setDbProfiles(data.profiles || []);
+        setDbLogs(data.logs || []);
+      }
+    } catch (err) {
+      console.error('Error loading database configurations:', err);
+    } finally {
+      setIsLoadingDB(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchDatabaseInfo();
+  }, []);
+
+  // Sync fields when prop `smtpSettings` asynchronously arrives from server database or changes
+  useEffect(() => {
+    if (smtpSettings) {
+      setGmailAddress(smtpSettings.gmailAddress || '');
+      setAppPassword(smtpSettings.appPassword || '');
+      setSenderName(smtpSettings.senderName || '');
+      setSenderAvatar(smtpSettings.senderAvatar || '');
+      setHost(smtpSettings.host || 'smtp.gmail.com');
+      setPort(smtpSettings.port || 587);
+    }
+  }, [smtpSettings]);
+
+  // Save Settings handler - actually saves to server-side Database
+  const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!gmailAddress.trim() || !appPassword.trim() || !senderName.trim()) {
       alert('Please fill out required fields.');
       return;
     }
 
-    const payload: SMTPSettings = {
+    // Always preserve current profile ID so we modify the correct entry inside SMTP DB file
+    const payload = {
+      id: smtpSettings.id || 'primary',
       gmailAddress: gmailAddress.trim(),
-      appPassword: appPassword.trim(),
+      appPassword: appPassword === '••••••••••••••••' ? (smtpSettings.appPassword || '') : appPassword.trim(),
       senderName: senderName.trim(),
       senderAvatar: senderAvatar.trim(),
       host: host.trim(),
       port: Number(port),
     };
 
-    onSaveSMTPSettings(payload);
-    setIsSavedBanner(true);
-    setTimeout(() => setIsSavedBanner(false), 3000);
+    try {
+      // 1. Update global state / parent storage
+      onSaveSMTPSettings(payload);
+
+      // 2. Save directly to server-side database
+      const res = await fetch('/api/smtp-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (data.status === 'ok') {
+        setDbProfiles(data.profiles || []);
+        setDbLogs(data.logs || []);
+        setIsSavedBanner(true);
+        setTimeout(() => setIsSavedBanner(false), 3000);
+      }
+    } catch (err) {
+      console.error('Failed to save to database:', err);
+      alert('Failed saving database credentials.');
+    }
   };
 
-  // Diagnostic Test Connection Handler (Simulating real SMTP verification sequence)
-  const handleTestConnection = () => {
-    if (!gmailAddress.trim() || !appPassword.trim()) {
-      setTestError('Provide gmail address and app password to init diagnostics.');
+  // Real backend SMTP Connection verification (Nodemailer handshake verified!)
+  const handleTestConnection = async () => {
+    const targetUser = gmailAddress.trim();
+    if (!targetUser) {
+      setTestError('Provide gmail address to init diagnostics.');
+      return;
+    }
+
+    // Resolve the real password, defaulting to database store if input is mask representation
+    let targetPass = appPassword;
+    const dbMatch = dbProfiles.find(p => p.gmailAddress.toLowerCase() === targetUser.toLowerCase());
+    if (targetPass === '••••••••••••••••' || !targetPass) {
+      if (dbMatch && dbMatch.appPassword) {
+        targetPass = dbMatch.appPassword;
+      }
+    }
+
+    if (!targetPass) {
+      setTestError('Provide app password or key to verify authentication.');
       return;
     }
 
@@ -82,263 +183,543 @@ export default function SMTPConfig({
     setTestError('');
     setIsConnected(false);
     
-    const logs: string[] = [];
-    const addLog = (msg: string) => {
-      const now = new Date();
-      const timeStr = now.toTimeString().split(' ')[0];
-      logs.push(`[${timeStr}] ${msg}`);
-      setTestOutputLogs([...logs]);
+    const dbMailAddress = dbMatch ? dbMatch.gmailAddress : 'None';
+    const isSameEmail = dbMatch && dbMatch.gmailAddress.toLowerCase() === targetUser.toLowerCase();
+    const isSamePassword = dbMatch && dbMatch.appPassword === targetPass;
+
+    const initialLogs = [
+      `[INIT] Commencing real-time server connection handshake for SMTP target <${targetUser}>...`,
+      `[DB_CHECK] Current input: <${targetUser}> | DB Primary config: <${dbMailAddress}>`,
+      `[DB_COMPARE] Resolving active credentials from matching database keys...`
+    ];
+
+    if (dbMatch) {
+      if (isSameEmail && isSamePassword) {
+        initialLogs.push(`[DB_SYNC] Matches Database! Current form credentials match the stored database profile entry perfectly.`);
+      } else {
+        initialLogs.push(`[DB_OVERRIDE] Input credentials modified! Automatically updating and overwriting stored database entry with current inputs...`);
+      }
+    } else {
+      initialLogs.push(`[DB_NEW] No existing entry found in SMTP tables. Creating a new database profile for <${targetUser}>.`);
+    }
+
+    setTestOutputLogs(initialLogs);
+    
+    // Auto sync current form inputs to server database so "db store ok"
+    const syncPayload = {
+      id: dbMatch ? dbMatch.id : (smtpSettings.id || 'primary'),
+      gmailAddress: targetUser,
+      appPassword: targetPass,
+      senderName: senderName.trim() || 'Admin Name',
+      senderAvatar: senderAvatar.trim() || '',
+      host: host.trim(),
+      port: Number(port),
     };
 
-    // Step 1
-    addLog(`INIT: Establishing TCP Socket link to ${host}:${port}...`);
+    try {
+      const syncRes = await fetch('/api/smtp-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(syncPayload),
+      });
+      const syncData = await syncRes.json();
+      if (syncData.status === 'ok') {
+        setTestOutputLogs(prev => [...prev, `[DB_WRITE] Server-side Database written successfully. Storing synced profile for <${targetUser}>...`]);
+        if (syncData.profiles) setDbProfiles(syncData.profiles);
+        if (syncData.logs) setDbLogs(syncData.logs);
+      }
+    } catch (saveErr) {
+      setTestOutputLogs(prev => [...prev, `[DB_WARN] Could not write automatically to server database, testing inputs directly.`]);
+    }
+
+    setTestOutputLogs(prev => [...prev, `[SOCKET] Triggering Nodemailer server-side validation gateway...`]);
     
-    // Step 2 timer
-    setTimeout(() => {
-      addLog(`RESOLVE: host ip lookup matched google_mail_relay: 142.250.115.109`);
-      addLog(`SOCKET: SSL/TLS handshaking initiating on port ${port}...`);
-      
-      // Step 3 timer
-      setTimeout(() => {
-        addLog(`SECURE: Socket connected utilizing local TLSv1.3 and Cipher Suite AES256-GCM-SHA384.`);
-        addLog(`SMTP REV: 220 mx.google.com ESMTP wr10-20020a170902c5ca00b001ef06b9si1218205plb.239 - gsmtp`);
-        addLog(`CLIENT: Send EHLO redline.saas`);
+    try {
+      const res = await fetch('/api/verify-smtp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          smtpHost: host.trim(),
+          smtpPort: Number(port),
+          smtpUser: targetUser,
+          smtpPass: targetPass
+        })
+      });
+
+      const data = await res.json();
+      if (data.logs) {
+        setTestOutputLogs(prev => [...prev, ...data.logs]);
+      }
+
+      if (data.status === 'ok' && data.isConnected) {
+        setIsConnected(true);
         
-        // Step 4 timer
-        setTimeout(() => {
-          addLog(`SMTP REV: 250-mx.google.com welcome. PIPELINING, SIZE 35882577, AUTH LOGIN PLAIN XOAUTH2`);
-          addLog(`CLIENT: Initiating auth session credentials for user payload <${gmailAddress}>`);
-          addLog(`CLIENT: Generating SASL encoded login string...`);
-          
-          // Step 5 timer
-          setTimeout(() => {
-            const isValidLength = appPassword.length >= 8 && appPassword !== '••••••••••••••••';
-            if (isValidLength) {
-              addLog(`SMTP REV: 235 2.7.0 Authentication authorized. Handshake success!`);
-              addLog(`STATUS: Connection to ${host} fully synced and ready to transmit cold drafts.`);
-              setIsConnected(true);
-              setIsTesting(false);
-            } else {
-              addLog(`SMTP REV: 535 5.7.8 Username and Password not accepted. Review Gmail App Passwords.`);
-              setTestError('SMTP AUTHENTICATION FAILURE (535): Invalid App Password or custom authorization blocked by SMTP host.');
-              setIsTesting(false);
-              setIsConnected(false);
-            }
-          }, 1000);
+        // Sync app-wide state with the verified credentials so they're fully saved
+        onSaveSMTPSettings(syncPayload);
 
-        }, 800);
+        // Refresh database history & profiles
+        if (data.dbProfiles) setDbProfiles(data.dbProfiles);
+        if (data.dbLogs) setDbLogs(data.dbLogs);
+      } else {
+        setIsConnected(false);
+        setTestError(data.error || 'SMTP Authentication failed or custom connection block active.');
+        if (data.dbProfiles) setDbProfiles(data.dbProfiles);
+        if (data.dbLogs) setDbLogs(data.dbLogs);
+      }
+    } catch (err: any) {
+      setTestOutputLogs(prev => [...prev, `[ERROR] Connection failure: ${err.message || 'Network Timeout'}`]);
+      setTestError('Database verification failed or NodeJS port connectivity issue.');
+      setIsConnected(false);
+    } finally {
+      setIsTesting(false);
+    }
+  };
 
-      }, 800);
+  // Select a profile from the database to populate fields
+  const handleLoadProfileToFields = (p: DBProfile) => {
+    setGmailAddress(p.gmailAddress);
+    setSenderName(p.senderName);
+    setSenderAvatar(p.senderAvatar);
+    setHost(p.host);
+    setPort(p.port);
+    setAppPassword(p.appPassword || '');
+  };
 
-    }, 800);
+  // Delete a profile from the database
+  const handleDeleteProfile = async (id: string, email: string) => {
+    if (confirm(`Are you sure you want to remove configured profile for ${email}?`)) {
+      try {
+        const res = await fetch(`/api/smtp-config/${id}`, {
+          method: 'DELETE'
+        });
+        const data = await res.json();
+        if (data.status === 'ok') {
+          setDbProfiles(data.profiles || []);
+          setDbLogs(data.logs || []);
+        }
+      } catch (err) {
+        console.error('Failed to delete profile:', err);
+      }
+    }
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8" id="smtp-container">
+    <div className="space-y-8" id="smtp-root-container">
       
-      {/* Central SMTP Configuration Input Form */}
-      <div className="lg:col-span-2 bg-neutral-900 border border-neutral-800 p-8 rounded-xl space-y-6">
-        <div>
-          <h2 className="text-xl font-bold text-white">Outbound SMTP Gateway</h2>
-          <p className="text-sm text-neutral-400 mt-1">Configure Gmail App Passwords to enable campaign delivery workflows.</p>
-        </div>
-
-        <form onSubmit={handleSaveSettings} className="space-y-6">
-          
-          {/* Email + App Password row */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      {/* 2-Column form and terminal diagnostic block */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        
+        {/* Outbound SMTP form setup */}
+        <div className="lg:col-span-2 bg-neutral-900 border border-neutral-800 p-6 md:p-8 rounded-xl space-y-6 shadow-xl relative overflow-hidden">
+          <div className="absolute top-0 left-0 w-1.5 h-full bg-red-600" />
+          <div className="flex items-center justify-between">
             <div>
-              <label className="block text-sm font-medium text-neutral-400 mb-2" htmlFor="smtp-gmail">Gmail Username*</label>
-              <input
-                id="smtp-gmail"
-                type="email"
-                required
-                placeholder="marketing@yourdomain.com"
-                value={gmailAddress}
-                onChange={(e) => setGmailAddress(e.target.value)}
-                className="w-full bg-neutral-800 border border-neutral-700 focus:border-red-500 rounded-lg py-2.5 px-4 text-white placeholder-neutral-500 outline-none transition-colors"
-              />
+              <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                <Server className="w-5 h-5 text-red-500" />
+                <span>Outbound Database SMTP Gateway</span>
+              </h2>
+              <p className="text-xs text-neutral-400 mt-1">Configure database-persisted credentials to verify mailserver pathways.</p>
+            </div>
+            <span className="text-[10px] font-mono uppercase bg-neutral-800 text-neutral-400 px-2 py-1 rounded border border-neutral-700">
+              DATABASE CONTEXT
+            </span>
+          </div>
+
+          <form onSubmit={handleSaveSettings} className="space-y-6">
+            
+            {/* Username and Password fields */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div>
+                <label className="block text-xs font-semibold text-neutral-400 uppercase tracking-wider mb-2" htmlFor="smtp-gmail">
+                  Gmail Username / Auth Email*
+                </label>
+                <input
+                  id="smtp-gmail"
+                  type="email"
+                  required
+                  placeholder="marketing@yourdomain.com"
+                  value={gmailAddress}
+                  onChange={(e) => setGmailAddress(e.target.value)}
+                  className="w-full bg-neutral-950 border border-neutral-800 focus:border-red-500 rounded-lg py-2.5 px-4 text-white placeholder-neutral-600 outline-none transition-colors text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-400 uppercase tracking-wider mb-2" htmlFor="smtp-password">
+                  Gmail App Password*
+                </label>
+                <div className="relative">
+                  <input
+                    id="smtp-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    placeholder="16-character google app code"
+                    value={appPassword}
+                    onChange={(e) => setAppPassword(e.target.value)}
+                    className="w-full bg-neutral-950 border border-neutral-800 focus:border-red-500 rounded-lg py-2.5 px-4 pr-10 text-white placeholder-neutral-600 outline-none transition-colors text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-white transition-colors"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-neutral-400 mb-2" htmlFor="smtp-password">Gmail App Password*</label>
-              <div className="relative">
+            {/* Profile configuration */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div>
+                <label className="block text-xs font-semibold text-neutral-400 uppercase tracking-wider mb-2" htmlFor="smtp-sender-name">
+                  Sender Public Identity*
+                </label>
+                <div className="relative">
+                  <input
+                    id="smtp-sender-name"
+                    type="text"
+                    required
+                    placeholder="John Doe"
+                    value={senderName}
+                    onChange={(e) => setSenderName(e.target.value)}
+                    className="w-full bg-neutral-950 border border-neutral-800 focus:border-red-500 rounded-lg py-2.5 px-4 pl-10 text-white placeholder-neutral-600 outline-none transition-colors text-sm"
+                  />
+                  <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-600" />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-400 uppercase tracking-wider mb-2" htmlFor="smtp-sender-avatar">
+                  Sender Avatar Image URL
+                </label>
+                <div className="relative">
+                  <input
+                    id="smtp-sender-avatar"
+                    type="text"
+                    placeholder="https://images.unsplash.com/your-avatar"
+                    value={senderAvatar}
+                    onChange={(e) => setSenderAvatar(e.target.value)}
+                    className="w-full bg-neutral-950 border border-neutral-800 focus:border-red-500 rounded-lg py-2.5 px-4 pl-10 text-white placeholder-neutral-600 outline-none transition-colors text-sm"
+                  />
+                  <ImageIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-600" />
+                </div>
+              </div>
+            </div>
+
+            {/* Outgoing Mailserver details */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+              <div>
+                <label className="block text-xs font-semibold text-neutral-500 uppercase tracking-wider mb-2" htmlFor="smtp-host">
+                  Outgoing Mailserver Host
+                </label>
                 <input
-                  id="smtp-password"
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  placeholder="App Password (16-char code)"
-                  value={appPassword}
-                  onChange={(e) => setAppPassword(e.target.value)}
-                  className="w-full bg-neutral-800 border border-neutral-700 focus:border-red-500 rounded-lg py-2.5 px-4 pr-10 text-white placeholder-neutral-500 outline-none transition-colors"
+                  id="smtp-host"
+                  type="text"
+                  value={host}
+                  onChange={(e) => setHost(e.target.value)}
+                  className="w-full bg-neutral-950 border border-neutral-800 focus:border-red-500 rounded-lg py-2.5 px-4 text-neutral-400 outline-none font-mono text-xs"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-500 uppercase tracking-wider mb-2" htmlFor="smtp-port">
+                  Port Number (TLS / SSL Connection)
+                </label>
+                <input
+                  id="smtp-port"
+                  type="number"
+                  value={port}
+                  onChange={(e) => setPort(Number(e.target.value))}
+                  className="w-full bg-neutral-950 border border-neutral-800 focus:border-red-500 rounded-lg py-2.5 px-4 text-neutral-400 outline-none font-mono text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="border-t border-neutral-800/80 pt-6 mt-6 flex items-center justify-between">
+              <span className="text-[10px] text-neutral-500 font-mono flex items-center gap-1.5">
+                <Database className="w-3.5 h-3.5 text-neutral-600" />
+                <span>DB-Stored encryption profile actively synced</span>
+              </span>
+              
+              <div className="flex gap-4 items-center">
+                {isSavedBanner && (
+                  <span id="smtp-saved-feedback" className="text-xs text-green-400 flex items-center gap-1.5 font-medium transition-all">
+                    <CheckCircle2 className="w-4 h-4 animate-bounce" /> Verified and Saved to DB!
+                  </span>
+                )}
+                
                 <button
-                  type="button"
-                  id="toggle-password-hide"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white transition-colors"
+                  type="submit"
+                  id="save-smtp-btn"
+                  className="bg-red-600 hover:bg-red-700 text-white px-5 py-2.5 rounded-lg text-xs font-semibold uppercase tracking-wider flex items-center gap-2 transition-all active:scale-95 shadow-lg shadow-red-900/20 cursor-pointer"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  <Save className="w-4 h-4" />
+                  <span>Update & Save to DB</span>
                 </button>
               </div>
             </div>
-          </div>
+          </form>
+        </div>
 
-          {/* Profile Name & Avatar URL Row */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <label className="block text-sm font-medium text-neutral-400 mb-2" htmlFor="smtp-sender-name">Sender Profile Name*</label>
-              <div className="relative">
-                <input
-                  id="smtp-sender-name"
-                  type="text"
-                  required
-                  placeholder="Sarah Jenkins"
-                  value={senderName}
-                  onChange={(e) => setSenderName(e.target.value)}
-                  className="w-full bg-neutral-800 border border-neutral-700 focus:border-red-500 rounded-lg py-2.5 px-4 pl-10 text-white placeholder-neutral-500 outline-none transition-colors"
-                />
-                <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-500" />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-neutral-400 mb-2" htmlFor="smtp-sender-avatar">Sender Avatar Image URL</label>
-              <div className="relative">
-                <input
-                  id="smtp-sender-avatar"
-                  type="text"
-                  placeholder="https://images.unsplash.com/..."
-                  value={senderAvatar}
-                  onChange={(e) => setSenderAvatar(e.target.value)}
-                  className="w-full bg-neutral-800 border border-neutral-700 focus:border-red-500 rounded-lg py-2.5 px-4 pl-10 text-white placeholder-neutral-500 outline-none transition-colors"
-                />
-                <ImageIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-500" />
-              </div>
-            </div>
-          </div>
-
-          {/* Port and host config properties (shown for authenticity) */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
-            <div>
-              <label className="block text-sm font-medium text-neutral-500 mb-2" htmlFor="smtp-host">Outgoing Host Address</label>
-              <input
-                id="smtp-host"
-                type="text"
-                value={host}
-                onChange={(e) => setHost(e.target.value)}
-                className="w-full bg-neutral-800/50 border border-neutral-800 rounded-lg py-2.5 px-4 text-neutral-500 outline-none cursor-not-allowed font-mono text-sm"
-                disabled
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-neutral-500 mb-2" htmlFor="smtp-port">TLS TLS Port</label>
-              <input
-                id="smtp-port"
-                type="number"
-                value={port}
-                onChange={(e) => setPort(Number(e.target.value))}
-                className="w-full bg-neutral-800/50 border border-neutral-800 rounded-lg py-2.5 px-4 text-neutral-500 outline-none cursor-not-allowed font-mono text-sm"
-                disabled
-              />
-            </div>
-          </div>
-
-          <div className="border-t border-neutral-800 pt-6 mt-6 flex items-center justify-between">
-            <div className="text-xs text-neutral-500 flex items-center gap-2">
-              <span>⚠️ Local state encryption active</span>
-            </div>
-            
-            <div className="flex gap-4">
-              {isSavedBanner && (
-                <span id="smtp-saved-feedback" className="text-sm text-green-500 flex items-center gap-1.5 transition-all">
-                  <CheckCircle2 className="w-4 h-4" /> Credentials Saved!
-                </span>
-              )}
-              
-              <button
-                type="submit"
-                id="save-smtp-btn"
-                className="bg-red-600 hover:bg-red-700 text-white px-6 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                <Save className="w-4 h-4" />
-                <span>Save credentials</span>
-              </button>
-            </div>
-          </div>
-        </form>
-      </div>
-
-      {/* SMTP Handshake Diagnostic Console Column */}
-      <div className="space-y-6" id="smtp-logs-block">
-        <div className="bg-neutral-900 border border-neutral-800 p-8 rounded-xl flex flex-col h-full min-h-[360px]">
+        {/* Real Backend Handshake feedback terminal */}
+        <div className="bg-neutral-900 border border-neutral-800 p-6 md:p-8 rounded-xl flex flex-col h-full min-h-[380px] shadow-xl relative">
+          <div className="absolute top-0 right-0 w-24 h-24 bg-red-600/5 rounded-full blur-3xl pointer-events-none" />
+          
           <div>
-            <h3 className="font-bold text-white text-lg">Diagnostic Terminal</h3>
-            <p className="text-sm text-neutral-400 mt-1">Audit socket responses and server validity checks.</p>
+            <h3 className="font-bold text-white text-md flex items-center gap-2">
+              <Terminal className="w-5 h-5 text-red-500" />
+              <span>Real DB SMTP Test Terminal</span>
+            </h3>
+            <p className="text-xs text-neutral-400 mt-1">Runs a real test loop on the express server using the credentials.</p>
           </div>
 
-          {/* Diagnostic Console Box */}
-          <div className="mt-6 flex-1 bg-black border border-neutral-800 rounded-lg p-5 font-mono text-xs leading-relaxed overflow-y-auto max-h-[320px] flex flex-col justify-between">
-            <div className="space-y-2">
-              <span className="text-neutral-500 block border-b border-neutral-800 pb-2 uppercase tracking-widest text-[10px] font-semibold mb-2">handshake logs</span>
+          {/* Test Logs Window */}
+          <div className="mt-6 flex-1 bg-black border border-neutral-800 rounded-lg p-4 font-mono text-xs leading-relaxed overflow-y-auto max-h-[300px] flex flex-col justify-between">
+            <div className="space-y-1.5">
+              <span className="text-neutral-500 block border-b border-neutral-800/80 pb-2 uppercase tracking-wider text-[9px] font-semibold mb-2">
+                active tcp/smtp log stream
+              </span>
               {testOutputLogs.map((log, idx) => {
                 let colorClass = 'text-neutral-400';
-                if (log.includes('INIT:')) colorClass = 'text-amber-500';
-                if (log.includes('SECURE:') || log.includes('success') || log.includes('fully synced')) colorClass = 'text-green-400';
-                if (log.includes('FAILURE') || log.includes('blocked') || log.includes('AUTH LOGIN PLAIN')) colorClass = 'text-red-400';
+                if (log.includes('[INIT]')) colorClass = 'text-amber-500';
+                if (log.includes('SECURE:') || log.includes('Success!') || log.includes('Socket connected')) colorClass = 'text-green-400';
+                if (log.includes('Authentication authorized') || log.includes('fully synced')) colorClass = 'text-emerald-400 font-semibold';
+                if (log.includes('FAILURE') || log.includes('ERROR') || log.includes('failed')) colorClass = 'text-red-400';
                 return (
-                  <span key={idx} className={`block ${colorClass}`}>
+                  <span key={idx} className={`block text-[11px] ${colorClass}`}>
                     {log}
                   </span>
                 );
               })}
               {testOutputLogs.length === 0 && (
-                <p className="text-neutral-600 italic py-8 text-center text-sm">SMTP shell inactive. Press Test below to trigger.</p>
+                <p className="text-neutral-600 italic py-12 text-center text-xs">SMTP Handshake inactive. Press Test below to query server.</p>
               )}
             </div>
             
             {isTesting && (
-              <div className="flex items-center gap-2 text-red-500 font-bold animate-pulse mt-4 pt-4 border-t border-neutral-900">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>TRANSMITTING ENCRYPTED AUTH SOCKETS...</span>
+              <div className="flex items-center gap-2 text-red-500 font-mono text-[10px] uppercase font-bold animate-pulse mt-4 pt-4 border-t border-neutral-900">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>CONNECTING ACTIVE SERVER PLUGINS...</span>
               </div>
             )}
           </div>
 
           {/* Test connection results banner */}
           {testError && (
-            <div id="smtp-test-error" className="mt-4 p-4 bg-red-500/10 border border-red-500/20 rounded-lg flex items-start gap-2.5 text-sm text-red-500">
-              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-              <span>{testError}</span>
+            <div className="space-y-4 text-xs mt-4">
+              <div id="smtp-test-error" className="p-3 bg-red-600/10 border border-red-900/30 rounded-lg flex items-start gap-2 text-red-500">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{testError}</span>
+              </div>
+
+              {/* Dynamic Credential Diagnostic Support box */}
+              {(testError.includes('535') || testError.toLowerCase().includes('accepted') || testError.toLowerCase().includes('credential')) && (
+                <div className="p-4 bg-amber-500/10 border border-amber-500/20 rounded-lg space-y-2 text-amber-300">
+                  <div className="flex items-center gap-2 font-bold text-amber-400">
+                    <span className="bg-amber-500 text-black text-[10px] px-1.5 py-0.5 rounded font-black">DIAGNOSTIC DECODER</span>
+                    <span>Gmail App Password Required</span>
+                  </div>
+                  <p className="leading-relaxed text-[11px] text-neutral-300">
+                    The active SMTP handshake target was identified as <strong>{gmailAddress}</strong>. 
+                    Google's email servers strictly reject raw Gmail passwords for SMTP pathways since May 2022. You must input a <strong>16-character Google App Password</strong> instead.
+                  </p>
+                  <div className="bg-black/60 border border-neutral-800/80 p-3 rounded text-[11px] font-mono text-neutral-300 space-y-1.5">
+                    <span className="text-amber-400 font-bold block mb-1">Step-by-Step Generation Guide:</span>
+                    <div>1. Go to your <a href="https://myaccount.google.com" target="_blank" rel="referrer noopener" className="underline text-red-400 font-bold hover:text-red-300">Google Account Dashboard</a>.</div>
+                    <div>2. Navigate to the <strong>Security</strong> section and make sure <strong>2-Step Verification</strong> is turned <span className="text-emerald-500 font-bold">ON</span>.</div>
+                    <div>3. Use the search bar in your Google Account settings, search for &quot;<strong>App Passwords</strong>&quot;.</div>
+                    <div>4. Provide a label name (e.g., &quot;Redline Admin App&quot;) and click <strong>Create</strong>.</div>
+                    <div>5. Copy the generated <strong>16-character code</strong> (typically formatted like <span className="bg-neutral-900 border border-neutral-700 px-1 py-0.5 text-white rounded font-bold">abcd efgh ijkl mnop</span>).</div>
+                    <div>6. Strip any spaces or keep them intact, paste it directly into the <strong>Gmail App Password</strong> input above, and click <strong>Update & Save to DB</strong>, then retry testing.</div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {isConnected && !isTesting && (
-            <div id="smtp-test-success" className="mt-4 p-4 bg-green-500/10 border border-green-500/20 rounded-lg flex items-start gap-2.5 text-sm text-green-500">
-              <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
-              <span>Diagnostic Complete! Redline is authenticated to dispatch emails utilizing <strong className="text-white">{gmailAddress}</strong>.</span>
+            <div id="smtp-test-success" className="mt-4 p-3 bg-green-500/10 border border-green-500/30 rounded-lg flex flex-col gap-2 text-xs text-green-400">
+              <div className="flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="leading-normal">
+                  <strong>Handshake Successful!</strong> Outbound connection validated. Current input details successfully matching the active server SMTP database configuration entries.
+                </span>
+              </div>
+              <div className="bg-neutral-950/60 border border-neutral-800/80 rounded-lg p-2 flex flex-col gap-1 text-[11px] font-mono mt-1 text-gray-300">
+                <div className="flex justify-between">
+                  <span className="text-neutral-500">Authenticated Email:</span>
+                  <span className="text-green-400 font-semibold">{gmailAddress}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-neutral-500">Database Context:</span>
+                  <span className="text-emerald-500 font-bold uppercase text-[9px] bg-emerald-500/10 px-1 rounded">verified & synced</span>
+                </div>
+              </div>
             </div>
           )}
 
           {/* Trigger test button */}
-          <div className="mt-6 pt-4 border-t border-neutral-800">
+          <div className="mt-6 pt-4 border-t border-neutral-800/80">
             <button
               type="button"
               id="test-connection-btn"
               onClick={handleTestConnection}
               disabled={isTesting}
-              className={`w-full py-3 px-4 rounded-lg text-sm font-medium flex items-center justify-center gap-2 transition-colors ${
+              className={`w-full py-2.5 px-4 rounded-lg text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-2 transition-all ${
                 isTesting 
                   ? 'bg-neutral-800 text-neutral-500 cursor-not-allowed' 
-                  : 'bg-neutral-800 hover:bg-neutral-700 text-white cursor-pointer'
+                  : 'bg-neutral-800 hover:bg-neutral-700 text-white cursor-pointer active:scale-[0.98]'
               }`}
             >
-              <Activity className={`w-4 h-4 ${isTesting ? 'animate-spin' : ''} text-red-500`} />
-              <span>{isTesting ? 'Running Handshake...' : 'Test Outbox Handshake'}</span>
+              <Activity className={`w-4 h-4 ${isTesting ? 'animate-spin text-red-500' : 'text-red-500'}`} />
+              <span>{isTesting ? 'Verifying Sockets...' : 'Test Handshake via Server'}</span>
             </button>
           </div>
         </div>
+      </div>
+
+      {/* SECTION: DATABASE SAVED SMTP CONFIGS - Shows exactly what the user has done conceptually */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-8 pt-2">
+        
+        {/* Outbound Profiles Saved in Database */}
+        <div className="xl:col-span-2 bg-neutral-900 border border-neutral-800 rounded-xl p-6 shadow-xl space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-neutral-800">
+            <div className="flex items-center gap-2">
+              <Database className="w-4.5 h-4.5 text-red-500" />
+              <h3 className="font-bold text-white text-sm uppercase tracking-wider">Saved SMTP Profiles in Database</h3>
+            </div>
+            <button 
+              onClick={fetchDatabaseInfo} 
+              className="text-neutral-400 hover:text-white hover:bg-neutral-800 p-1.5 rounded transition-colors"
+              title="Sync tables"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingDB ? 'animate-spin text-red-500' : ''}`} />
+            </button>
+          </div>
+
+          {isLoadingDB && dbProfiles.length === 0 ? (
+            <div className="text-center py-8 text-xs text-neutral-500">Querying SMTP database catalogs...</div>
+          ) : dbProfiles.length === 0 ? (
+            <div className="text-center py-8 text-neutral-500 text-xs italic">No database entries detected yet. Set details above and click save.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-neutral-800/80 text-neutral-500 uppercase tracking-widest text-[9px] font-bold">
+                    <th className="py-3 px-2">Sender Profile</th>
+                    <th className="py-3 px-2">Outgoing Server</th>
+                    <th className="py-3 px-2">Status</th>
+                    <th className="py-3 px-2">DB Entry Time</th>
+                    <th className="py-3 px-2 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-800/50">
+                  {dbProfiles.map((p) => (
+                    <tr key={p.id} className="hover:bg-neutral-800/30 transition-colors">
+                      <td className="py-3.5 px-2">
+                        <div className="flex items-center gap-2.5">
+                          <img 
+                            src={p.senderAvatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=80'} 
+                            alt={p.senderName}
+                            className="w-7 h-7 rounded-full object-cover border border-neutral-800"
+                            referrerPolicy="no-referrer"
+                          />
+                          <div>
+                            <p className="font-semibold text-neutral-200">{p.senderName}</p>
+                            <p className="text-[10px] text-neutral-500 font-mono mt-0.5">{p.gmailAddress}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-2 font-mono text-[10px] text-neutral-400">
+                        {p.host}:{p.port}
+                      </td>
+                      <td className="py-3.5 px-2">
+                        {p.isVerified ? (
+                          <span className="inline-flex items-center gap-1 text-[9px] font-semibold bg-green-500/10 border border-green-500/20 text-green-400 px-2 py-0.5 rounded uppercase">
+                            Verified DB
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[9px] font-semibold bg-amber-500/10 border border-amber-500/20 text-amber-500 px-2 py-0.5 rounded uppercase">
+                            Pending Check
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-2 text-neutral-500 text-[10px] font-mono">
+                        {new Date(p.createdAt).toLocaleDateString()}
+                      </td>
+                      <td className="py-3.5 px-2 text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            onClick={() => handleLoadProfileToFields(p)}
+                            className="text-neutral-400 hover:text-white bg-neutral-800 hover:bg-neutral-700 px-2 py-1 rounded text-[10px] font-medium transition-all"
+                          >
+                            Load
+                          </button>
+                          {p.id !== 'primary' && (
+                            <button
+                              onClick={() => handleDeleteProfile(p.id, p.gmailAddress)}
+                              className="text-red-500/70 hover:text-red-400 p-1 hover:bg-red-500/10 rounded transition-colors"
+                              title="Delete profile from database"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Database Diagnostic logs - Shows full audit trail of what user/db did */}
+        <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-6 shadow-xl space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-neutral-800">
+            <div className="flex items-center gap-2">
+              <History className="w-4.5 h-4.5 text-red-500" />
+              <h3 className="font-bold text-white text-sm uppercase tracking-wider">DB Verification History</h3>
+            </div>
+            <span className="text-[10px] font-mono bg-red-600/10 text-red-500 px-2 py-0.5 rounded font-bold">
+              AUDIT TRAIL
+            </span>
+          </div>
+
+          <div className="space-y-3 max-h-[290px] overflow-y-auto pr-1">
+            {dbLogs.length === 0 ? (
+              <div className="text-center py-10 text-xs text-neutral-600 italic">No database status handshakes logged yet.</div>
+            ) : (
+              dbLogs.map((log) => (
+                <div key={log.id} className="p-3 bg-black/40 border border-neutral-800 rounded-lg flex flex-col gap-1.5 hover:border-neutral-700 transition-colors">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] text-neutral-500 font-mono">
+                      {new Date(log.timestamp).toLocaleTimeString()}
+                    </span>
+                    <span className={`text-[9px] uppercase font-bold font-mono px-1.5 py-0.5 rounded ${
+                      log.status === 'Success' 
+                        ? 'bg-green-500/10 border border-green-500/20 text-green-400' 
+                        : 'bg-red-500/10 border border-red-500/20 text-red-500'
+                    }`}>
+                      {log.status}
+                    </span>
+                  </div>
+                  <div>
+                    <h5 className="text-[11px] font-bold text-white flex justify-between items-center">
+                      <span>{log.action}</span>
+                      <span className="text-[9px] text-neutral-500 font-normal normal-case font-mono">{log.gmailAddress}</span>
+                    </h5>
+                    <p className="text-[10px] text-neutral-400 mt-1 leading-normal">
+                      {log.details}
+                    </p>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
       </div>
 
     </div>

@@ -4,6 +4,7 @@
  */
 
 export interface SMTPSettings {
+  id?: string;
   gmailAddress: string;
   appPassword: string;
   senderName: string;
