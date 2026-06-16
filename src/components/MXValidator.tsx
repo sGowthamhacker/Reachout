@@ -94,9 +94,8 @@ export default function MXValidator({
               newResults.push({ email, isValid: data.isValid, reason: data.isValid ? undefined : 'Domain unreachable or rejected' });
             } else if (res.ok && data.status === 'api_error') {
                // Handle rate limits or other API errors
-               const errorMessage = typeof data.error === 'object' ? JSON.stringify(data.error) : data.error;
-               const errorCode = data.code || 'UNKNOWN';
-               newResults.push({ email, isValid: false, reason: `API Error: ${errorMessage} (Code ${errorCode})` });
+               const errorMessage = typeof data.error === 'object' ? (data.error.message || 'API Validation Error') : (data.error || 'API validation failure');
+               newResults.push({ email, isValid: false, reason: `Error: ${errorMessage}` });
             } else {
               newResults.push({ email, isValid: false, reason: data.error || 'Validation error' });
             }

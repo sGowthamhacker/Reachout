@@ -158,6 +158,8 @@ export default function App() {
 
   // Fetch initial data from Supabase and hydrate from localStorage
   useEffect(() => {
+    if (isAuthenticated !== true) return;
+
     async function loadData() {
       setIsLoading(true);
       try {
@@ -335,7 +337,7 @@ export default function App() {
       supabase.removeChannel(campaignsSubscription);
       supabase.removeChannel(templatesSubscription);
     };
-  }, []);
+  }, [isAuthenticated]);
 
   // Sync helpers to update both localStorage and Supabase
   const saveToStorage = (key: string, data: any) => {
