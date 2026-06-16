@@ -88,7 +88,40 @@ export default function App() {
   }, [theme]);
 
   // Navigation states
-  const [activeTab, setActiveTab] = useState<string>('dashboard');
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      const hash = window.location.hash.replace('#', '');
+      const validTabs = ['dashboard', 'compose', 'campaigns', 'templates', 'logs', 'smtp', 'mx-valid'];
+      return (hash && validTabs.includes(hash)) ? hash : 'dashboard';
+    }
+    return 'dashboard';
+  });
+
+  // Effect to sync activeTab with URL hash for browser history support (Back/Forward navigation)
+  useEffect(() => {
+    const handlePopState = () => {
+      const hash = window.location.hash.replace('#', '');
+      const validTabs = ['dashboard', 'compose', 'campaigns', 'templates', 'logs', 'smtp', 'mx-valid'];
+      if (hash && validTabs.includes(hash)) {
+        setActiveTab(hash);
+      } else if (!hash && activeTab !== 'dashboard') {
+        setActiveTab('dashboard');
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const currentHash = window.location.hash.replace('#', '');
+      if (currentHash !== activeTab) {
+        window.location.hash = activeTab;
+      }
+    }
+  }, [activeTab]);
+
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => {
     if (typeof window !== 'undefined') {
       return window.innerWidth >= 768;
