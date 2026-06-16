@@ -23,7 +23,8 @@ import {
   Server,
   Key,
   Upload,
-  X
+  X,
+  Calendar
 } from 'lucide-react';
 import { SMTPSettings } from '../types';
 
@@ -102,10 +103,12 @@ interface DBProfile {
 interface DBActivityLog {
   id: string;
   timestamp: string;
-  gmailAddress: string;
-  action: string;
-  status: 'Success' | 'Failed';
-  details: string;
+  recipient: string;
+  subject: string;
+  campaignName: string;
+  status: string;
+  error?: string;
+  details?: string;
 }
 
 export default function SMTPConfig({ 
@@ -405,27 +408,39 @@ export default function SMTPConfig({
   };
 
   // Clear all SMTP logs from database
+  const [isClearingLogs, setIsClearingLogs] = useState(false);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
+
   const handleClearAuditLogs = async () => {
-    if (confirm('Are you sure you want to clear all SMTP handshake audit logs?')) {
-      try {
-        const res = await fetchWithAuth('/api/smtp-logs', {
-          method: 'DELETE'
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-          setDbLogs([]);
-          if (addToast) {
-            addToast('Audit trail history logs cleared successfully!', 'success');
-          }
-        }
-      } catch (err) {
-        console.error('Failed to clear audit logs:', err);
+    setIsClearingLogs(true);
+    try {
+      const res = await fetchWithAuth('/api/smtp-logs', {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      if (data.status === 'ok') {
+        setDbLogs([]);
+        setShowClearConfirm(false);
         if (addToast) {
-          addToast('Could not clear verification log trail.', 'error');
+          addToast('Audit trail history logs cleared successfully!', 'success');
         }
       }
+    } catch (err) {
+      console.error('Failed to clear audit logs:', err);
+      if (addToast) {
+        addToast('Could not clear verification log trail.', 'error');
+      }
+    } finally {
+      setIsClearingLogs(false);
     }
   };
+
+  // Clear terminal logs
+  const handleClearTerminal = () => {
+    setTestOutputLogs([]);
+    setTestError('');
+  };
+
 
   return (
     <div className="space-y-8" id="smtp-root-container">
@@ -666,31 +681,39 @@ export default function SMTPConfig({
         <div className="bg-neutral-900 border border-neutral-800 p-6 md:p-8 rounded-xl flex flex-col h-full min-h-[380px] shadow-xl relative">
           <div className="absolute top-0 right-0 w-24 h-24 bg-red-600/5 rounded-full blur-3xl pointer-events-none" />
           
-          <div>
+          <div className="flex items-center justify-between">
             <h3 className="font-bold text-white text-md flex items-center gap-2">
               <Terminal className="w-5 h-5 text-red-500" />
               <span>Real DB SMTP Test Terminal</span>
             </h3>
-            <p className="text-xs text-neutral-400 mt-1">Runs a real test loop on the express server using the credentials.</p>
+            {testOutputLogs.length > 0 && (
+              <button
+                onClick={handleClearTerminal}
+                className="text-[9px] font-bold text-red-500 hover:text-white uppercase tracking-widest bg-red-500/10 hover:bg-red-600 px-2 py-0.5 rounded border border-red-500/20 transition-all flex items-center gap-1 shadow-lg shadow-red-900/10"
+              >
+                <Trash2 className="w-2.5 h-2.5" />
+                <span>Clear Console</span>
+              </button>
+            )}
           </div>
 
           {/* Test Logs Window */}
           <div className="mt-6 flex-1 bg-black border border-neutral-800 rounded-lg p-4 font-mono text-xs leading-relaxed overflow-y-auto max-h-[300px] flex flex-col justify-between">
             <div className="space-y-1.5">
-              <span className="text-neutral-500 block border-b border-neutral-800/80 pb-2 uppercase tracking-wider text-[9px] font-semibold mb-2">
+              <span className="text-neutral-500 block border-b border-neutral-800/80 pb-2 uppercase tracking-wider text-[10px] font-bold mb-2">
                 active tcp/smtp log stream
               </span>
               {testOutputLogs.map((log, idx) => {
                 let colorClass = 'text-neutral-400';
                 if (log.includes('[INIT]')) colorClass = 'text-amber-500';
-                if (log.includes('SECURE:') || log.includes('Success!') || log.includes('Socket connected')) colorClass = 'text-green-400';
+                if (log.includes('SECURE:') || log.includes('Success!') || log.includes('Socket connected')) colorClass = 'text-emerald-400';
                 if (log.includes('Authentication authorized') || log.includes('fully synced')) colorClass = 'text-emerald-400 font-semibold';
                 if (log.includes('FAILURE') || log.includes('ERROR') || log.includes('failed')) colorClass = 'text-red-400';
                 return (
                   <span key={idx} className={`block text-[11px] ${colorClass}`}>
                     {log}
                   </span>
-                );
+                )
               })}
               {testOutputLogs.length === 0 && (
                 <p className="text-neutral-600 italic py-12 text-center text-xs">SMTP Handshake inactive. Press Test below to query server.</p>
@@ -699,7 +722,7 @@ export default function SMTPConfig({
             
             {isTesting && (
               <div className="flex items-center gap-2 text-red-500 font-mono text-[10px] uppercase font-bold animate-pulse mt-4 pt-4 border-t border-neutral-900">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <div className="w-3.5 h-3.5 rounded-full border-2 border-red-500 border-t-transparent animate-spin" />
                 <span>CONNECTING ACTIVE SERVER PLUGINS...</span>
               </div>
             )}
@@ -708,9 +731,11 @@ export default function SMTPConfig({
           {/* Test connection results banner */}
           {testError && (
             <div className="space-y-4 text-xs mt-4">
-              <div id="smtp-test-error" className="p-3 bg-red-600/10 border border-red-900/30 rounded-lg flex items-start gap-2 text-red-500">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{testError}</span>
+              <div id="smtp-test-error" className="p-3 bg-red-500/10 border border-red-500/20 rounded-lg flex items-center gap-3 text-red-500">
+                <div className="w-6 h-6 rounded-full bg-red-500 flex items-center justify-center text-white shrink-0 shadow-lg shadow-red-500/20">
+                  <X className="w-3.5 h-3.5" strokeWidth={4} />
+                </div>
+                <span className="font-semibold">{testError}</span>
               </div>
 
               {/* Dynamic Credential Diagnostic Support box */}
@@ -739,21 +764,27 @@ export default function SMTPConfig({
           )}
 
           {isConnected && !isTesting && (
-            <div id="smtp-test-success" className="mt-4 p-3 bg-green-500/10 border border-green-500/30 rounded-lg flex flex-col gap-2 text-xs text-green-400">
-              <div className="flex items-start gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                <span className="leading-normal">
-                  <strong>Handshake Successful!</strong> Outbound connection validated. Current input details successfully matching the active server SMTP database configuration entries.
+            <div id="smtp-test-success" className="mt-4 p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl flex flex-col gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-7 h-7 rounded-full bg-emerald-500 flex items-center justify-center text-white shrink-0 shadow-lg shadow-emerald-500/20 ring-4 ring-emerald-500/10">
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                </div>
+                <span className="text-[13px] font-black text-emerald-500 tracking-tight leading-tight uppercase">
+                  Handshake Successful!
                 </span>
               </div>
-              <div className="bg-neutral-950/60 border border-neutral-800/80 rounded-lg p-2.5 flex flex-col gap-2 text-[11px] font-mono mt-1 text-gray-300">
+              <div className="bg-black/40 border border-neutral-800/50 rounded-lg p-3 flex flex-col gap-2 text-[11px] font-mono text-neutral-300">
                 <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-1 sm:gap-2">
-                  <span className="text-neutral-500">Authenticated Email:</span>
-                  <span className="text-green-400 font-semibold break-all text-left sm:text-right">{gmailAddress}</span>
+                  <span className="text-neutral-500">Auth Target:</span>
+                  <span className="text-emerald-400 font-bold break-all text-left sm:text-right">{gmailAddress}</span>
                 </div>
                 <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-1 sm:gap-2">
-                  <span className="text-neutral-500">Database Context:</span>
-                  <span className="text-emerald-500 font-bold uppercase text-[9px] bg-emerald-500/10 px-1.5 py-0.5 rounded w-fit">verified & synced</span>
+                  <span className="text-neutral-500">Status:</span>
+                  <span className="text-emerald-500 font-bold uppercase text-[9px] bg-emerald-500/15 px-2 py-0.5 rounded-full border border-emerald-500/20 w-fit">
+                    Fully Synced & Active
+                  </span>
                 </div>
               </div>
             </div>
@@ -807,20 +838,20 @@ export default function SMTPConfig({
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-neutral-800/80 text-neutral-500 uppercase tracking-widest text-[9px] font-bold">
-                    <th className="py-3 px-2">Sender Profile</th>
-                    <th className="py-3 px-2">Outgoing Server</th>
+                    <th className="py-3 px-2">Sender</th>
+                    <th className="py-3 px-2">Gateway</th>
+                    <th className="py-3 px-2">Last Handshake</th>
                     <th className="py-3 px-2">Status</th>
-                    <th className="py-3 px-2">DB Entry Time</th>
                     <th className="py-3 px-2 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-800/50">
                   {dbProfiles.map((p) => (
-                    <tr key={p.id} className="hover:bg-neutral-800/30 transition-colors">
+                    <tr key={p.id} className="group hover:bg-neutral-800/30 transition-colors">
                       <td className="py-3.5 px-2">
                         <div className="flex items-center gap-2.5">
                           <img 
-                            src={p.senderAvatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=80'} 
+                            src={p.senderAvatar || 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=80'} 
                             alt={p.senderName}
                             className="w-7 h-7 rounded-full object-cover border border-neutral-800"
                             referrerPolicy="no-referrer"
@@ -834,19 +865,39 @@ export default function SMTPConfig({
                       <td className="py-3.5 px-2 font-mono text-[10px] text-neutral-400">
                         {p.host}:{p.port}
                       </td>
+                      <td className="py-3.5 px-2 text-neutral-400 text-[10px] font-mono whitespace-nowrap">
+                        <div className="flex items-center gap-1.5 group-hover:text-red-500/80 transition-colors">
+                           <Calendar className="w-3 h-3 text-neutral-600" />
+                           {p.lastVerified ? new Date(p.lastVerified).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'Never'}
+                        </div>
+                      </td>
                       <td className="py-3.5 px-2">
                         {p.isVerified ? (
-                          <span className="inline-flex items-center gap-1 text-[9px] font-semibold bg-green-500/10 border border-green-500/20 text-green-400 px-2 py-0.5 rounded uppercase">
-                            Verified DB
-                          </span>
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-[9px] font-black tracking-widest uppercase ring-4 ring-emerald-500/5">
+                            <div className="w-3.5 h-3.5 rounded-full bg-emerald-500 flex items-center justify-center text-white shrink-0 shadow-lg shadow-emerald-500/20">
+                                <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
+                                    <polyline points="20 6 9 17 4 12" />
+                                </svg>
+                            </div>
+                            Verified
+                          </div>
+                        ) : p.lastVerified ? (
+                           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-500/10 border border-red-500/20 text-red-500 text-[9px] font-black tracking-widest uppercase ring-4 ring-red-500/5">
+                            <div className="w-3.5 h-3.5 rounded-full bg-red-500 flex items-center justify-center text-white shrink-0 shadow-lg shadow-red-500/20">
+                                <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
+                                    <path d="M18 6L6 18M6 6l12 12" />
+                                </svg>
+                            </div>
+                            Rejected
+                          </div>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-[9px] font-semibold bg-amber-500/10 border border-amber-500/20 text-amber-500 px-2 py-0.5 rounded uppercase">
-                            Pending Check
-                          </span>
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-500 text-[9px] font-black tracking-widest uppercase ring-4 ring-amber-500/5">
+                            <div className="w-3.5 h-3.5 rounded-full bg-amber-500 flex items-center justify-center text-white shrink-0 shadow-lg shadow-amber-500/20">
+                                <Activity className="w-2.5 h-2.5" strokeWidth={3} />
+                            </div>
+                            Pending
+                          </div>
                         )}
-                      </td>
-                      <td className="py-3.5 px-2 text-neutral-500 text-[10px] font-mono">
-                        {new Date(p.createdAt).toLocaleDateString()}
                       </td>
                       <td className="py-3.5 px-2 text-right">
                         <div className="flex items-center justify-end gap-2">
@@ -884,15 +935,38 @@ export default function SMTPConfig({
             </div>
             <div className="flex items-center gap-2">
               {dbLogs.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleClearAuditLogs}
-                  className="text-[9px] font-mono bg-[#1c1c1c] hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-red-400 px-2.5 py-1 rounded transition-all active:scale-95 flex items-center gap-1 cursor-pointer"
-                  title="Clear diagnostic audit history from DB"
-                >
-                  <Trash2 className="w-2.5 h-2.5" />
-                  <span>CLEAR LOGS</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  {showClearConfirm ? (
+                    <div className="flex items-center gap-1.5 animate-in fade-in slide-in-from-right-2 duration-300">
+                       <button
+                        type="button"
+                        onClick={() => setShowClearConfirm(false)}
+                        className="text-[9px] font-bold text-neutral-500 hover:text-white uppercase tracking-widest px-2 py-1 rounded"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleClearAuditLogs}
+                        disabled={isClearingLogs}
+                        className="text-[9px] font-mono bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded transition-all active:scale-95 flex items-center gap-1 cursor-pointer shadow-lg shadow-red-900/40"
+                      >
+                        {isClearingLogs ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Trash2 className="w-2.5 h-2.5" />}
+                        <span>CONFIRM WIPE</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowClearConfirm(true)}
+                      className="text-[9px] font-mono bg-red-600/10 hover:bg-red-600 border border-red-500/20 text-red-500 hover:text-white px-2.5 py-1 rounded transition-all active:scale-95 flex items-center gap-1 cursor-pointer shadow-lg shadow-red-900/10"
+                      title="Clear diagnostic audit history from DB"
+                    >
+                      <Trash2 className="w-2.5 h-2.5" />
+                      <span>WIPE ALL HISTORY</span>
+                    </button>
+                  )}
+                </div>
               )}
               <span className="text-[10px] font-mono bg-red-600/10 text-red-500 px-2 py-0.5 rounded font-bold">
                 AUDIT LOGS
@@ -905,26 +979,36 @@ export default function SMTPConfig({
               <div className="text-center py-10 text-xs text-neutral-600 italic">No database status handshakes logged yet.</div>
             ) : (
               dbLogs.map((log) => (
-                <div key={log.id} className="p-3 bg-black/40 border border-neutral-800 rounded-lg flex flex-col gap-1.5 hover:border-neutral-700 transition-colors">
+                <div key={log.id} className="p-3 bg-black/40 border border-neutral-800 rounded-lg flex flex-col gap-2 hover:border-neutral-700 transition-colors group">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-neutral-500 font-mono">
+                    <span className="text-[10px] text-neutral-500 font-mono flex items-center gap-1">
+                      <History className="w-3 h-3" />
                       {new Date(log.timestamp).toLocaleTimeString()}
                     </span>
-                    <span className={`text-[9px] uppercase font-bold font-mono px-1.5 py-0.5 rounded ${
-                      log.status === 'Success' 
-                        ? 'bg-green-500/10 border border-green-500/20 text-green-400' 
-                        : 'bg-red-500/10 border border-red-500/20 text-red-500'
+                    <div className={`flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-tighter ${
+                      log.status.toLowerCase() === 'success' 
+                        ? 'bg-emerald-500/10 text-emerald-500' 
+                        : 'bg-red-500/10 text-red-500'
                     }`}>
-                      {log.status}
-                    </span>
+                        <div className={`w-2.5 h-2.5 rounded-full flex items-center justify-center text-white shrink-0 ${
+                             log.status.toLowerCase() === 'success' ? 'bg-emerald-500' : 'bg-red-500'
+                        }`}>
+                            {log.status.toLowerCase() === 'success' ? (
+                                <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
+                                    <polyline points="20 6 9 17 4 12" />
+                                </svg>
+                            ) : <X className="w-2.5 h-2.5" strokeWidth={5} />}
+                        </div>
+                        {log.status}
+                    </div>
                   </div>
                   <div>
-                    <h5 className="text-[11px] font-bold text-white flex justify-between items-center">
-                      <span>{log.action}</span>
-                      <span className="text-[9px] text-neutral-500 font-normal normal-case font-mono">{log.gmailAddress}</span>
+                    <h5 className="text-[11px] font-bold text-white flex justify-between items-center gap-2">
+                      <span className="truncate">{log.subject || 'Handshake'}</span>
+                      <span className="text-[9px] text-neutral-500 font-mono group-hover:text-red-500/70 transition-colors shrink-0">{log.recipient || 'N/A'}</span>
                     </h5>
-                    <p className="text-[10px] text-neutral-400 mt-1 leading-normal">
-                      {log.details}
+                    <p className="text-[10px] text-neutral-400 mt-1.5 leading-relaxed italic">
+                      {log.error || log.details || (log.subject ? `Action "${log.subject}" completed via server gateway.` : 'Handshake sequence validated via server gateway.')}
                     </p>
                   </div>
                 </div>

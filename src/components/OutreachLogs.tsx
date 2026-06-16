@@ -12,7 +12,8 @@ import {
   Search, 
   Mail,
   AlertTriangle,
-  RefreshCw
+  RefreshCw,
+  X
 } from 'lucide-react';
 import { SendLog } from '../types';
 
@@ -39,7 +40,7 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
 
     const matchesStatus = 
       statusFilter === 'all' || 
-      log.status === statusFilter;
+      log.status.toLowerCase() === statusFilter.toLowerCase();
 
     return matchesSearch && matchesStatus;
   });
@@ -199,12 +200,24 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
                     {new Date(log.timestamp).toLocaleString()}
                   </td>
                   <td className="p-4 text-right whitespace-nowrap">
-                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium border ${
-                      log.status === 'success' ? 'bg-green-500/10 text-green-500 border-green-500/20' : 'bg-red-500/10 text-red-500 border-red-500/20'
+                    <div className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-black border tracking-wider shadow-sm transition-all duration-300 ${
+                      log.status.toLowerCase() === 'success' ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20 ring-4 ring-emerald-500/5' : 'bg-red-500/10 text-red-500 border-red-500/20 ring-4 ring-red-500/5'
                     }`}>
-                      {log.status === 'success' ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
-                      {log.status.toUpperCase()}
-                    </span>
+                      <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm ${
+                        log.status.toLowerCase() === 'success' ? 'bg-emerald-500' : 'bg-red-500'
+                      }`}>
+                         {log.status.toLowerCase() === 'success' ? (
+                             <svg className="w-2 h-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
+                                 <polyline points="20 6 9 17 4 12" />
+                             </svg>
+                         ) : (
+                             <svg className="w-2 h-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
+                                 <path d="M18 6L6 18M6 6l12 12" />
+                             </svg>
+                         )}
+                      </div>
+                      <span className="uppercase">{log.status}</span>
+                    </div>
                   </td>
                 </tr>
               ))

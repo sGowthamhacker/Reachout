@@ -37,16 +37,29 @@ import { motion, AnimatePresence } from 'motion/react';
 
 export default function App() {
   // Authentication state
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('isAuthenticated') === 'true' ? true : null;
+    }
+    return null;
+  });
 
   useEffect(() => {
     const checkSession = async () => {
       try {
         const res = await fetch('/api/auth/session');
         const data = await res.json();
-        setIsAuthenticated(data.authenticated);
+        
+        if (data.authenticated) {
+          setIsAuthenticated(true);
+          localStorage.setItem('isAuthenticated', 'true');
+        } else {
+          setIsAuthenticated(false);
+          localStorage.removeItem('isAuthenticated');
+        }
       } catch (err) {
         setIsAuthenticated(false);
+        localStorage.removeItem('isAuthenticated');
       }
     };
     checkSession();
@@ -57,16 +70,26 @@ export default function App() {
       await fetch('/api/auth/logout', { method: 'POST' });
     } finally {
       setIsAuthenticated(false);
+      localStorage.removeItem('isAuthenticated');
+      addToast('Session terminated.', 'success');
     }
   };
 
   const fetchWithAuth = async (url: string, options: RequestInit = {}) => {
-    const res = await fetch(url, options);
-    if (res.status === 401) {
-      setIsAuthenticated(false);
-      throw new Error('Session expired');
+    try {
+      const res = await fetch(url, options);
+      if (res.status === 401) {
+        setIsAuthenticated(false);
+        localStorage.removeItem('isAuthenticated');
+        throw new Error('Session expired');
+      }
+      return res;
+    } catch (err: any) {
+      if (err.message === 'Session expired') {
+        addToast('Security session expired. Re-authentication required.', 'error');
+      }
+      throw err;
     }
-    return res;
   };
 
   // Theme state for Dark vs Light Mode
@@ -246,7 +269,7 @@ export default function App() {
             }
           } else {
             // 2. Gratefully fallback to Local Express server File database
-            const res = await fetch('/api/smtp-config');
+            const res = await fetchWithAuth('/api/smtp-config');
             const data = await res.json();
             if (data.status === 'ok' && data.profiles && data.profiles.length > 0) {
               const primaryProfil = data.profiles.find((p: any) => p.id === 'primary') || data.profiles[0];
@@ -601,7 +624,7 @@ export default function App() {
       case 'smtp':
         return { title: 'SMTP Gateway Credentials', subtitle: 'Authenticate Secure Sockets and profile settings' };
       default:
-        return { title: 'CampSec System Platform', subtitle: 'Outreach campaign console' };
+        return { title: 'CampSec Workspace', subtitle: 'Outreach campaign console' };
     }
   };
 
@@ -616,7 +639,15 @@ export default function App() {
   }
 
   if (!isAuthenticated) {
-    return <Login onLogin={() => setIsAuthenticated(true)} />;
+    return (
+      <>
+        <Login onLogin={() => {
+          setIsAuthenticated(true);
+          addToast('Authentication Handshake Verified. Welcome back, Admin.', 'success');
+        }} />
+        <Toasts toasts={toasts} removeToast={removeToast} />
+      </>
+    );
   }
 
   return (
@@ -657,9 +688,8 @@ export default function App() {
                 style={{ mixBlendMode: 'overlay' }}
               />
             </div>
-            <div className="flex flex-col -space-y-1">
-              <span className="text-white font-black text-lg tracking-tighter uppercase font-title leading-tight">CampSec</span>
-              <span className="text-[9px] text-red-500 font-mono font-bold tracking-[0.2em] uppercase opacity-80">Protocol</span>
+            <div className="flex flex-col">
+              <span className="text-white font-black text-xl tracking-tighter uppercase font-title leading-tight">CampSec</span>
             </div>
           </div>
           <button 
@@ -686,7 +716,7 @@ export default function App() {
                   referrerPolicy="no-referrer"
                 />
                 <span className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-[#111111] ${
-                  isConnected ? 'bg-green-500' : 'bg-red-500'
+                  isConnected ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]' : 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.4)]'
                 }`} />
               </div>
             </button>

@@ -15,7 +15,8 @@ import {
   ArrowRight,
   ClipboardList,
   Sparkles,
-  Inbox
+  Inbox,
+  X
 } from 'lucide-react';
 import { EmailTemplate, SMTPSettings, SendLog, Campaign } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
@@ -45,6 +46,7 @@ export default function MXValidator({
 }: MXValidatorProps) {
   const [rawEmails, setRawEmails] = useState('');
   const [isValidating, setIsValidating] = useState(false);
+  const [currentValidatingEmail, setCurrentValidatingEmail] = useState('');
   const [results, setResults] = useState<ValidationResult[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [sendingState, setSendingState] = useState<'idle' | 'sending' | 'completed'>('idle');
@@ -52,6 +54,14 @@ export default function MXValidator({
   const [logsList, setLogsList] = useState<SendLog[]>([]);
   const [confirmSend, setConfirmSend] = useState(false);
   const [selectedEmails, setSelectedEmails] = useState<string[]>([]);
+  const terminalEndRef = React.useRef<HTMLDivElement>(null);
+
+  // Auto-scroll terminal
+  useEffect(() => {
+    if (terminalEndRef.current) {
+      terminalEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [results, currentValidatingEmail]);
 
   // Automatically select all newly verified valid emails as targets
   useEffect(() => {
@@ -77,12 +87,11 @@ export default function MXValidator({
 
     setIsValidating(true);
     setResults([]);
-    
-    // Process sequentially to be gentle on rate limits
-    const newResults: ValidationResult[] = [];
+    setCurrentValidatingEmail('');
     
     for (const email of list) {
         try {
+            setCurrentValidatingEmail(email);
             const res = await fetchWithAuth('/api/validate-email-pro', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -90,25 +99,31 @@ export default function MXValidator({
             });
             const data = await res.json();
             
+            let result: ValidationResult;
             if (res.ok && data.status === 'ok') {
-              newResults.push({ email, isValid: data.isValid, reason: data.isValid ? undefined : 'Domain unreachable or rejected' });
+              result = { email, isValid: data.isValid, reason: data.isValid ? undefined : 'Domain unreachable or rejected' };
             } else if (res.ok && data.status === 'api_error') {
-               // Handle rate limits or other API errors
                const errorMessage = typeof data.error === 'object' ? (data.error.message || 'API Validation Error') : (data.error || 'API validation failure');
-               newResults.push({ email, isValid: false, reason: `Error: ${errorMessage}` });
+               result = { email, isValid: false, reason: `Error: ${errorMessage}` };
             } else {
-              newResults.push({ email, isValid: false, reason: data.error || 'Validation error' });
+              result = { email, isValid: false, reason: data.error || 'Validation error' };
             }
+            
+            setResults(prev => [...prev, result]);
         } catch (err: any) {
-            newResults.push({ email, isValid: false, reason: 'Network failure' });
+            setResults(prev => [...prev, { email, isValid: false, reason: 'Network failure' }]);
         }
         
-        // Wait 1 second between requests
-        await new Promise(resolve => setTimeout(resolve, 1000));
+        // Wait 1 second between requests (shorter delay if many, but safe)
+        if (list.length > 5) {
+          await new Promise(resolve => setTimeout(resolve, 500));
+        } else {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        }
     }
     
-    setResults(newResults);
     setIsValidating(false);
+    setCurrentValidatingEmail('');
   };
 
   const validEmails = results.filter(r => r.isValid).map(r => r.email);
@@ -254,7 +269,7 @@ export default function MXValidator({
             {isValidating ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Running Domain Resolvers...</span>
+                <span>Validating {results.length} of {parseEmails(rawEmails).length}...</span>
               </>
             ) : (
               <>
@@ -265,7 +280,89 @@ export default function MXValidator({
           </button>
         </div>
 
-        {/* Validation Results Listing */}
+        {/* Dynamic Progress Feedback */}
+        {isValidating && (
+          <div className="bg-[#111111] border border-neutral-800 p-4 rounded-xl flex items-center gap-4 animate-in fade-in slide-in-from-bottom-2 duration-300">
+            <div className="flex-1">
+              <div className="flex justify-between items-center mb-1.5">
+                <div className="flex flex-col">
+                  <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest">Resolver Sync in Progress</span>
+                  <span className="text-[9px] text-red-500 font-mono animate-pulse truncate max-w-[200px]">Checking: {currentValidatingEmail}</span>
+                </div>
+                <span className="text-[10px] font-mono text-white bg-neutral-800 px-1.5 py-0.5 rounded">
+                  {Math.round((results.length / parseEmails(rawEmails).length) * 100)}%
+                </span>
+              </div>
+              <div className="h-1 bg-neutral-800 rounded-full overflow-hidden">
+                <motion.div 
+                  className="h-full bg-red-500"
+                  initial={{ width: 0 }}
+                  animate={{ width: `${(results.length / parseEmails(rawEmails).length) * 100}%` }}
+                />
+              </div>
+            </div>
+            <div className="flex -space-x-2">
+              <div className="w-6 h-6 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-[8px] font-bold text-emerald-500">
+                {results.filter(r => r.isValid).length}
+              </div>
+              <div className="w-6 h-6 rounded-full bg-red-500/10 border border-red-500/20 flex items-center justify-center text-[8px] font-bold text-red-500">
+                {results.filter(r => !r.isValid).length}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Live Validation Terminal (Dynamic Feed) */}
+        {(isValidating || results.length > 0) && (
+          <div className="bg-[#050505] border border-neutral-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col">
+            <div className="bg-[#111111] px-4 py-2 border-b border-neutral-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="flex gap-1">
+                  <div className="w-2 h-2 rounded-full bg-red-600/30" />
+                  <div className="w-2 h-2 rounded-full bg-amber-600/30" />
+                  <div className="w-2 h-2 rounded-full bg-emerald-600/30" />
+                </div>
+                <span className="text-[9px] font-mono text-zinc-500 uppercase tracking-tighter">Live Resolver Feedback</span>
+              </div>
+              {results.length > 0 && !isValidating && (
+                <button 
+                  onClick={() => setResults([])}
+                  className="text-[9px] font-bold text-neutral-500 hover:text-white uppercase"
+                >
+                  Clear Results
+                </button>
+              )}
+            </div>
+            <div className="h-44 overflow-y-auto p-4 font-mono text-[10px] space-y-1.5 custom-scrollbar bg-black/40">
+              {results.length === 0 && isValidating && (
+                <div className="text-zinc-700 animate-pulse">Initializing DNS handshake sequence...</div>
+              )}
+              {results.map((r, i) => (
+                <div key={i} className="flex items-center gap-2 animate-in fade-in slide-in-from-left-1 duration-200">
+                  <span className="text-zinc-600">[{new Date().toLocaleTimeString([], { hour12: false })}]</span>
+                  <span className="text-zinc-400 truncate max-w-[120px]">{r.email}</span>
+                  <span className="text-zinc-700">...</span>
+                  {r.isValid ? (
+                    <span className="text-emerald-500 font-bold">OK [DNS_MATCH]</span>
+                  ) : (
+                    <span className="text-red-500 font-bold">ERR [{r.reason?.toUpperCase().replace(/ /g, '_') || 'REJECT'}]</span>
+                  )}
+                </div>
+              ))}
+              {isValidating && (
+                <div className="flex items-center gap-2 animate-pulse">
+                  <span className="text-zinc-600">[{new Date().toLocaleTimeString([], { hour12: false })}]</span>
+                  <span className="text-red-500 truncate max-w-[120px]">{currentValidatingEmail}</span>
+                  <span className="text-zinc-500">RESOLVING...</span>
+                  <Loader2 className="w-2.5 h-2.5 animate-spin text-red-500" />
+                </div>
+              )}
+              <div ref={terminalEndRef} />
+            </div>
+          </div>
+        )}
+
+        {/* Validation Results Listing (Only show categorised view when needed or finished) */}
         {results.length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-fadeIn">
             {/* Valid Group */}
@@ -285,12 +382,19 @@ export default function MXValidator({
                           setSelectedEmails(validEmails);
                         }
                       }}
-                      className="text-[9px] font-mono bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-white px-2 py-0.5 rounded transition-all active:scale-95 whitespace-nowrap"
+                      className="text-[9px] font-mono bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-white px-2 py-1 rounded transition-all active:scale-95 whitespace-nowrap"
                     >
                       {selectedEmails.length === validEmails.length ? 'DESELECT' : 'SELECT ALL'}
                     </button>
                   )}
-                  <span className="text-[10px] font-mono bg-emerald-950/40 text-emerald-400 px-2 py-0.5 rounded border border-emerald-900/30">PASS</span>
+                  <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-[10px] font-black uppercase ring-4 ring-emerald-500/5">
+                    <div className="w-3.5 h-3.5 rounded-full bg-emerald-500 flex items-center justify-center text-white shrink-0">
+                        <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                    </div>
+                    PASS
+                  </div>
                 </div>
               </div>
 
@@ -362,7 +466,14 @@ export default function MXValidator({
                 <span className="text-red-400 font-medium text-sm flex items-center gap-2">
                   <AlertCircle className="w-4 h-4" /> Rejected/Unreachable ({invalidEmails.length})
                 </span>
-                <span className="text-[10px] font-mono bg-red-950/40 text-red-400 px-2 py-0.5 rounded border border-red-900/30">REJECT</span>
+                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-red-500/10 border border-red-500/20 text-red-500 text-[10px] font-black uppercase ring-4 ring-red-500/5">
+                    <div className="w-3.5 h-3.5 rounded-full bg-red-500 flex items-center justify-center text-white shrink-0 font-bold">
+                        <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M18 6L6 18M6 6l12 12" />
+                        </svg>
+                    </div>
+                    REJECT
+                </div>
               </div>
 
               {invalidEmails.length === 0 ? (

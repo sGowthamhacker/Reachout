@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { Search, Plus, Trash2, Edit3, Filter, Calendar, CheckCircle, AlertCircle, ExternalLink, ChevronDown, ChevronUp, X, FileText, MailOpen } from 'lucide-react';
+import { Search, Plus, Trash2, Edit3, Filter, Calendar, CheckCircle, AlertCircle, ExternalLink, ChevronDown, ChevronUp, X, FileText, MailOpen, Loader2, Clock } from 'lucide-react';
 import { Campaign, CampaignTag, EmailTemplate } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -325,17 +325,32 @@ export default function Campaigns({
                     <h3 className="text-lg font-bold text-white group-hover:text-red-500 transition-colors tracking-tight">
                       {camp.name}
                     </h3>
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold tracking-wide uppercase border ${
+                        <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black border tracking-widest uppercase ring-4 transition-all duration-300 ${
                       camp.status === 'completed'
-                        ? 'bg-blue-500/10 text-blue-500 border-blue-500/20'
+                        ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20 ring-emerald-500/5'
                         : camp.status === 'sending'
-                        ? 'bg-green-500/10 text-green-500 border-green-500/20 animate-pulse'
+                        ? 'bg-blue-500/10 text-blue-500 border-blue-500/20 ring-blue-500/5 animate-pulse'
                         : camp.status === 'paused'
-                        ? 'bg-yellow-500/10 text-yellow-500 border-yellow-500/20'
-                        : 'bg-neutral-800 text-neutral-400 border-neutral-700'
+                        ? 'bg-amber-500/10 text-amber-500 border-amber-500/20 ring-amber-500/5'
+                        : 'bg-neutral-800 text-neutral-400 border-neutral-700 ring-neutral-500/5'
                     }`}>
+                        <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-white shrink-0 ${
+                             camp.status === 'completed' ? 'bg-emerald-500' : 
+                             camp.status === 'sending' ? 'bg-blue-500' :
+                             camp.status === 'paused' ? 'bg-amber-500' : 'bg-neutral-600'
+                        }`}>
+                            {camp.status === 'completed' ? (
+                                <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
+                                    <polyline points="20 6 9 17 4 12" />
+                                </svg>
+                            ) : camp.status === 'sending' ? (
+                                <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                            ) : camp.status === 'paused' ? (
+                                <Clock className="w-2.5 h-2.5" strokeWidth={4} />
+                            ) : <AlertCircle className="w-2.5 h-2.5" />}
+                        </div>
                       {camp.status}
-                    </span>
+                    </div>
                   </div>
                   <p className="text-sm text-neutral-400 mb-3 block max-w-lg truncate">
                     Subject: {camp.subject}

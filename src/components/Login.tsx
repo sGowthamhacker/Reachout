@@ -1,9 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Send, Mail, ShieldCheck, ArrowRight, Loader2, KeyRound } from 'lucide-react';
+import { Send, Mail, ShieldCheck, ArrowRight, Loader2, KeyRound, CheckCircle2, AlertCircle } from 'lucide-react';
 
 interface LoginProps {
   onLogin: () => void;
+}
+
+interface MiniToast {
+  id: string;
+  message: string;
+  type: 'success' | 'error' | 'info';
 }
 
 export default function Login({ onLogin }: LoginProps) {
@@ -12,9 +18,23 @@ export default function Login({ onLogin }: LoginProps) {
   const [step, setStep] = useState<'email' | 'token'>('email');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [rememberMe, setRememberMe] = useState(false);
   const [captcha, setCaptcha] = useState({ a: Math.floor(Math.random() * 9) + 1, b: Math.floor(Math.random() * 9) + 1 });
   const [captchaAnswer, setCaptchaAnswer] = useState('');
   const [isCaptchaSolved, setIsCaptchaSolved] = useState(false);
+  const [toasts, setToasts] = useState<MiniToast[]>([]);
+
+  const removeToast = (id: string) => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  };
+
+  const addToast = (message: string, type: 'success' | 'error' | 'info') => {
+    const id = Math.random().toString(36).substring(7);
+    setToasts(prev => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      removeToast(id);
+    }, 5000);
+  };
 
   const handleRequestToken = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,9 +53,11 @@ export default function Login({ onLogin }: LoginProps) {
       const data = await res.json();
       
       if (data.status === 'ok') {
+        addToast("Security token transmitted to mailbox.", "success");
         setStep('token');
       } else {
         setError(data.error || 'Failed to send token.');
+        addToast(data.error || 'Token request failed', "error");
         // Refresh captcha on failure
         setCaptcha({ a: Math.floor(Math.random() * 9) + 1, b: Math.floor(Math.random() * 9) + 1 });
         setCaptchaAnswer('');
@@ -43,6 +65,7 @@ export default function Login({ onLogin }: LoginProps) {
       }
     } catch (err) {
       setError('Connection error. Please try again.');
+      addToast("Network synchronization failure.", "error");
       setCaptcha({ a: Math.floor(Math.random() * 9) + 1, b: Math.floor(Math.random() * 9) + 1 });
       setCaptchaAnswer('');
       setIsCaptchaSolved(false);
@@ -62,19 +85,25 @@ export default function Login({ onLogin }: LoginProps) {
       const res = await fetch('/api/auth/verify-token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, token }),
+        body: JSON.stringify({ email, token, rememberMe }),
       });
       
       const data = await res.json();
       
       if (data.status === 'ok') {
+        addToast("Handshake verified. Accessing terminal...", "success");
         localStorage.setItem('isAuthenticated', 'true');
-        onLogin();
+        // Small delay to allow toast to be seen
+        setTimeout(() => {
+          onLogin();
+        }, 1200);
       } else {
         setError(data.error || 'Invalid token.');
+        addToast("Cryptographic token mismatch.", "error");
       }
     } catch (err) {
       setError('Verification error. Please try again.');
+      addToast("Authentication verification timeout.", "error");
     } finally {
       setIsLoading(false);
     }
@@ -82,6 +111,49 @@ export default function Login({ onLogin }: LoginProps) {
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center p-4">
+      {/* Toast Overlay */}
+      <div className="fixed top-6 right-6 z-[100] flex flex-col gap-3">
+        <AnimatePresence>
+          {toasts.map(toast => (
+            <motion.div
+              key={toast.id}
+              layout
+              initial={{ opacity: 0, y: -20, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.2 } }}
+              className="flex items-center gap-3 px-4 py-3 bg-white rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-neutral-100 min-w-[240px] max-w-sm pointer-events-auto"
+            >
+              <div className={`shrink-0 w-6 h-6 rounded-full flex items-center justify-center ${
+              toast.type === 'success' ? 'bg-emerald-500 text-white' : 
+              'bg-red-500 text-white'
+            }`}>
+              {toast.type === 'success' ? (
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              ) : (
+                <AlertCircle className="w-3.5 h-3.5" strokeWidth={3} />
+              )}
+            </div>
+              
+              <span className="flex-1 text-sm font-semibold text-neutral-900 tracking-tight leading-tight">
+                {toast.message}
+              </span>
+
+              <button 
+                onClick={() => removeToast(toast.id)}
+                className="ml-2 p-1 text-neutral-400 hover:text-neutral-900 transition-colors"
+                id={`close-toast-${toast.id}`}
+              >
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-red-600/10 rounded-full blur-[120px]" />
         <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-red-900/5 rounded-full blur-[120px]" />
@@ -127,7 +199,6 @@ export default function Login({ onLogin }: LoginProps) {
             </div>
             <div className="flex flex-col items-center">
               <h1 className="text-3xl font-black text-white tracking-tighter uppercase font-title leading-none">CampSec</h1>
-              <span className="text-xs text-red-500 font-mono font-bold tracking-[0.3em] uppercase mt-1">Protocol</span>
             </div>
             <p className="text-neutral-500 text-[10px] uppercase tracking-widest mt-4 font-medium opacity-60">Authentication Required</p>
           </div>
@@ -236,6 +307,19 @@ export default function Login({ onLogin }: LoginProps) {
                     <p className="text-[10px] text-neutral-500 mt-2 text-center">
                       Token sent to <span className="text-neutral-300 font-medium">{email}</span>. Valid for 5 minutes.
                     </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 px-1">
+                    <input 
+                      type="checkbox"
+                      id="rememberMe"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                      className="w-4 h-4 bg-neutral-950 border-neutral-800 rounded focus:ring-red-500"
+                    />
+                    <label htmlFor="rememberMe" className="text-xs text-neutral-400 cursor-pointer select-none">
+                      Maintain long-term encrypted session
+                    </label>
                   </div>
 
                   {error && (

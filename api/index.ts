@@ -163,9 +163,29 @@ app.delete("/api/smtp-config/:id", requireAuth, async (req, res) => {
 // Clear all verification logs
 app.delete("/api/smtp-logs", requireAuth, async (req, res) => {
   try {
-    await supabase.from("logs").delete().neq("id", "keep-placeholder");
+    // Aggressive delete: anything that has an ID (which is everything)
+    // Using a pattern that Supabase accepts for full table wipes
+    const { error } = await supabase
+      .from("logs")
+      .delete()
+      .neq("id", "INTERNAL_RESERVED_SAFE_ID_NONE_MATCH");
+
+    if (error) throw error;
+
     const profiles = await getSMTPSettings();
     res.json({ status: "ok", profiles, logs: [] });
+  } catch (err: any) {
+    res.status(500).json({ status: "error", error: err.message });
+  }
+});
+
+// Delete a single log
+app.delete("/api/smtp-logs/:id", requireAuth, async (req, res) => {
+  const { id } = req.params;
+  try {
+    await supabase.from("logs").delete().eq("id", id);
+    const logs = await getLogs();
+    res.json({ status: "ok", logs });
   } catch (err: any) {
     res.status(500).json({ status: "error", error: err.message });
   }
@@ -232,9 +252,12 @@ app.post("/api/verify-smtp", requireAuth, async (req, res) => {
       };
       await supabase.from("logs").insert(newLog);
       
-      // Update the profile in smtp_settings if it exists
+      // Update the profile in smtp_settings if it exists - SET IS VERIFIED TO TRUE
       await supabase.from("smtp_settings")
-        .update({ lastVerified: new Date().toISOString() })
+        .update({ 
+          lastVerified: new Date().toISOString(),
+          isVerified: true 
+        })
         .eq("gmailAddress", smtpUser);
 
       const profiles = await getSMTPSettings();
@@ -261,6 +284,14 @@ app.post("/api/verify-smtp", requireAuth, async (req, res) => {
           error: error.message
       };
       await supabase.from("logs").insert(newLog);
+      
+      // Update the profile in smtp_settings to show it failed verification
+      await supabase.from("smtp_settings")
+        .update({ 
+          isVerified: false,
+          lastVerified: new Date().toISOString()
+        })
+        .eq("gmailAddress", smtpUser);
 
       const profiles = await getSMTPSettings();
       const dbLogs = await getLogs();
@@ -387,6 +418,70 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
   } catch (error: any) {
     console.error("Error in validate-email-pro:", error);
     res.status(500).json({ status: "error", error: error.message });
+  }
+});
+
+// Humanize Email Body using OpenRouter AI
+app.post("/api/ai/humanize", requireAuth, async (req, res) => {
+  const { text } = req.body;
+  const apiKey = process.env.OPENROUTER_API_KEY;
+
+  if (!apiKey) {
+    return res.status(400).json({ status: "error", error: "OpenRouter API Key not configured." });
+  }
+
+  if (!text || text.trim().length === 0) {
+    return res.status(400).json({ status: "error", error: "Text is required." });
+  }
+
+  try {
+    console.log("AI Humanize: Requesting OpenRouter for model:", "nvidia/nemotron-3-ultra-550b-a55b:free");
+    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${apiKey}`,
+        "HTTP-Referer": process.env.APP_URL || "https://ai.studio",
+        "X-Title": "CampSec",
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+        messages: [
+          {
+            role: "system",
+            content: "You are an elite marketing copywriter and grammar expert. Your goal is to rewrite the provided email text to make it sound authentically human, warm, and highly professional while fixing all grammar, spelling, and stylistic issues. Instructions:\n1. Maintain a natural, conversational, yet authoritative tone.\n2. Fix all grammatical and structural errors.\n3. KEEP ALL DYNAMIC PLACEHOLDERS like {name}, {sender_name}, and {campaign_tag} EXACTLY as they are.\n4. Return ONLY the rewritten body. No intro, no outro, no explanations."
+          },
+          {
+            role: "user",
+            content: text
+          }
+        ]
+      })
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error("OpenRouter API error:", response.status, errorText);
+      let parsedError;
+      try {
+        parsedError = JSON.parse(errorText);
+      } catch (e) {}
+      
+      const message = parsedError?.error?.message || parsedError?.error || `OpenRouter Error ${response.status}`;
+      return res.status(response.status).json({ status: "error", error: message });
+    }
+
+    const data = await response.json();
+    if (data.choices && data.choices.length > 0) {
+      res.json({ status: "ok", humanized: data.choices[0].message.content });
+    } else {
+      console.error("OpenRouter response data error:", data);
+      const errorMsg = data.error?.message || (typeof data.error === "string" ? data.error : JSON.stringify(data.error)) || "AI failed to process request.";
+      res.status(400).json({ status: "error", error: errorMsg });
+    }
+  } catch (err: any) {
+    console.error("OpenRouter fetch catch error:", err);
+    res.status(500).json({ status: "error", error: "Connection to AI service failed: " + err.message });
   }
 });
 
@@ -529,7 +624,7 @@ app.post("/api/auth/request-token", async (req, res) => {
 });
 
 app.post("/api/auth/verify-token", async (req, res) => {
-  const { email, token } = req.body;
+  const { email, token, rememberMe } = req.body;
 
   const emailStr = email ? email.trim().toLowerCase() : "";
   if (!isAllowedEmail(emailStr)) {
@@ -560,7 +655,8 @@ app.post("/api/auth/verify-token", async (req, res) => {
     await supabase.from("auth_tokens").update({ isUsed: true }).eq("id", tokenData.id);
 
     // Create a persistent session
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(); // 7 days
+    const duration = rememberMe ? 30 * 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
+    const expiresAt = new Date(Date.now() + duration).toISOString();
     const { data: session, error: sessionError } = await supabase
       .from("sessions")
       .insert({ email, expiresAt })
@@ -573,8 +669,9 @@ app.post("/api/auth/verify-token", async (req, res) => {
     res.cookie('sessionId', session.id, {
       httpOnly: true,
       secure: true,
-      sameSite: 'strict',
-      maxAge: 7 * 24 * 60 * 60 * 1000
+      sameSite: 'none',
+      path: '/',
+      maxAge: duration
     });
 
     res.json({ status: "ok", message: "Authenticated." });

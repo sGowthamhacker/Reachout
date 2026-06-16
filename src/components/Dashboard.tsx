@@ -39,7 +39,7 @@ export default function Dashboard({ campaigns, logs, setActiveTab, setSelectedCa
 
   // Calculate true deliverability rate from send logs
   const totalLogs = logs.length;
-  const successLogs = logs.filter(l => l.status === 'success').length;
+  const successLogs = logs.filter(l => l.status.toLowerCase() === 'success').length;
   const deliverabilityRate = totalLogs > 0
     ? Math.round((successLogs / totalLogs) * 100)
     : 98; // high default if no logs yet
@@ -296,11 +296,21 @@ export default function Dashboard({ campaigns, logs, setActiveTab, setSelectedCa
                     className="flex gap-4"
                   >
                     <div className="mt-1 shrink-0">
-                      <div className={`w-2 h-2 rounded-full ${
-                        log.status === 'success' ? 'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.5)]' :
-                        log.status === 'failed' ? 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]' :
+                      <div className={`w-4 h-4 rounded-full flex items-center justify-center text-white shadow-lg ${
+                        log.status.toLowerCase() === 'success' ? 'bg-emerald-500 shadow-emerald-500/20' :
+                        log.status.toLowerCase() === 'failed' ? 'bg-red-500 shadow-red-500/20' :
                         'bg-neutral-600'
-                      }`} />
+                      }`}>
+                         {log.status.toLowerCase() === 'success' ? (
+                             <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
+                                 <polyline points="20 6 9 17 4 12" />
+                             </svg>
+                         ) : log.status.toLowerCase() === 'failed' ? (
+                             <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M18 6L6 18M6 6l12 12" />
+                             </svg>
+                         ) : null}
+                      </div>
                     </div>
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-white truncate">{log.recipient}</p>

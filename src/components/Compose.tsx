@@ -16,8 +16,11 @@ import {
   Loader2, 
   Play, 
   Pause,
-  ArrowRight
+  ArrowRight,
+  Sparkles,
+  Wand2
 } from 'lucide-react';
+
 import { EmailTemplate, Campaign, CampaignTag, SendLog, SMTPSettings } from '../types';
 
 interface ComposeProps {
@@ -47,6 +50,40 @@ export default function Compose({
   const [body, setBody] = useState('');
   const [selectedTag, setSelectedTag] = useState<CampaignTag>('Product');
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const [isHumanizing, setIsHumanizing] = useState(false);
+
+  const handleHumanize = async () => {
+    if (!body.trim()) {
+      addToast('Please enter some text to humanize.', 'error');
+      return;
+    }
+    
+    setIsHumanizing(true);
+    try {
+      const res = await fetchWithAuth('/api/ai/humanize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: body })
+      });
+      const data = await res.json();
+      if (data.status === 'ok') {
+        setBody(data.humanized);
+        addToast('Email body humanized via AI.', 'success');
+      } else {
+        // Detailed error reporting
+        const errorMsg = data.error || 'Failed to humanize text.';
+        addToast(errorMsg, 'error');
+        if (errorMsg.includes('API Key not configured')) {
+          console.warn('Tip: Add OPENROUTER_API_KEY to your .env to enable AI humanization.');
+        }
+      }
+    } catch (err) {
+      console.error('AI Error:', err);
+      addToast('Network error during AI request.', 'error');
+    } finally {
+      setIsHumanizing(false);
+    }
+  };
   
   // Recipient input state
   const [recipientInput, setRecipientInput] = useState('');
@@ -490,7 +527,19 @@ export default function Compose({
             {/* Rich Text Message Body */}
             <div>
               <div className="flex justify-between items-center mb-2">
-                <label htmlFor="comp-body" className="block text-sm font-medium text-neutral-400">Email Body Message*</label>
+                <div className="flex items-center gap-3">
+                  <label htmlFor="comp-body" className="block text-sm font-medium text-neutral-400">Email Body Message*</label>
+                  <button
+                    type="button"
+                    onClick={handleHumanize}
+                    disabled={isHumanizing || !body.trim()}
+                    className="flex items-center gap-1.5 text-[10px] bg-red-600/10 hover:bg-red-600 border border-red-500/20 text-red-500 hover:text-white px-2 py-0.5 rounded transition-all disabled:opacity-50 disabled:cursor-not-allowed group"
+                    title="Humanize and fix grammar with AI"
+                  >
+                    {isHumanizing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3 group-hover:animate-pulse" />}
+                    <span>{isHumanizing ? 'HUMANIZING...' : 'HUMANIZE BODY'}</span>
+                  </button>
+                </div>
                 <span className="text-xs text-neutral-500">{wordCount} words / {charCount} chars</span>
               </div>
               <textarea 
