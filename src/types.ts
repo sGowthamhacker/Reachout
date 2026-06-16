@@ -22,7 +22,7 @@ export interface EmailTemplate {
   createdAt: string;
 }
 
-export type CampaignTag = 'Product' | 'Newsletter' | 'Lifecycle' | 'Win-back' | 'Metric Campaign';
+export type CampaignTag = string;
 
 export type CampaignStatus = 'draft' | 'sending' | 'completed' | 'paused';
 
@@ -33,7 +33,7 @@ export interface Campaign {
   templateId: string;
   status: CampaignStatus;
   recipients: string[];
-  tag: CampaignTag;
+  tag: CampaignTag | null;
   openRate: number; // e.g. 64 for 64%
   clickRate: number; // e.g. 24 for 24%
   sentCount: number;

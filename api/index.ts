@@ -79,17 +79,133 @@ async function getLogs() {
   const { data, error } = await supabase
     .from("logs")
     .select("*")
+    .not("subject", "eq", "Profile Update")
+    .not("subject", "eq", "Handshake Verification")
     .order("timestamp", { ascending: false })
     .limit(50);
   return data || [];
+}
+
+async function getAuditLogs() {
+  const { data, error } = await supabase
+    .from("logs")
+    .select("*")
+    .or("subject.eq.Profile Update,subject.eq.Handshake Verification,recipient.eq.System,campaignName.eq.SMTP Test")
+    .order("timestamp", { ascending: false })
+    .limit(50);
+  return data || [];
+}
+
+async function getCampaignTags() {
+  const { data, error } = await supabase
+    .from("campaign_tags")
+    .select("*")
+    .order("name", { ascending: true });
+  
+  if (error || !data) {
+    return [];
+  }
+  return data.map((t: any) => t.name);
 }
 
 // Get SMTP DB Profiles & Handshake history
 app.get("/api/smtp-config", requireAuth, async (req, res) => {
   try {
     const profiles = await getSMTPSettings();
-    const logs = await getLogs();
-    res.json({ status: "ok", profiles, logs });
+    const auditLogs = await getAuditLogs();
+    res.json({ status: "ok", profiles, logs: auditLogs });
+  } catch (err: any) {
+    res.status(500).json({ status: "error", error: err.message });
+  }
+});
+
+// Campaign Tags Management
+app.get("/api/campaign-tags", requireAuth, async (req, res) => {
+  try {
+    const tags = await getCampaignTags();
+    res.json({ status: "ok", tags });
+  } catch (err: any) {
+    res.status(500).json({ status: "error", error: err.message });
+  }
+});
+
+app.post("/api/campaign-tags", requireAuth, async (req, res) => {
+  const { name, oldName } = req.body;
+  if (!name) return res.status(400).json({ status: "error", error: "Tag name is required" });
+
+  try {
+    if (oldName) {
+      // 1. Rename children first to avoid potential FK constraint friction on some PG configs
+      const { error: eCampaigns } = await supabase.from("campaigns").update({ tag: name }).eq("tag", oldName);
+      if (eCampaigns) {
+          console.warn("Cascade update to campaigns failed or not needed:", eCampaigns);
+      }
+
+      // 2. Rename parent Tag
+      const { error: eTag } = await supabase.from("campaign_tags").update({ name }).eq("name", oldName);
+      if (eTag) throw eTag;
+    } else {
+      // Add
+      await supabase.from("campaign_tags").insert({ name });
+    }
+    const tags = await getCampaignTags();
+    res.json({ status: "ok", tags });
+  } catch (err: any) {
+    res.status(500).json({ status: "error", error: err.message });
+  }
+});
+
+app.delete("/api/campaign-tags/:name", requireAuth, async (req, res) => {
+  const { name } = req.params;
+  try {
+    // 1. Unlink campaigns in DB to avoid FK errors
+    await supabase.from("campaigns").update({ tag: null }).eq("tag", name);
+
+    // 2. Delete tag
+    const { error } = await supabase.from("campaign_tags").delete().eq("name", name);
+    if (error) throw error;
+
+    const tags = await getCampaignTags();
+    res.json({ status: "ok", tags });
+  } catch (err: any) {
+    res.status(500).json({ status: "error", error: err.message });
+  }
+});
+
+app.post("/api/campaign-tags/wipe", requireAuth, async (req, res) => {
+  try {
+    // 1. Wipe Send Logs
+    const { error: e1 } = await supabase.from("logs").delete().not("id", "is", null);
+    if (e1) console.warn("Logs wipe error (silent):", e1);
+    
+    // 2. Wipe Campaigns
+    const { error: e2 } = await supabase.from("campaigns").delete().not("id", "is", null);
+    if (e2) throw e2;
+
+    // 3. Wipe All Tags
+    const { error: e3 } = await supabase.from("campaign_tags").delete().not("id", "is", null);
+    if (e3) throw e3;
+
+    res.json({ status: "ok", tags: [] });
+  } catch (err: any) {
+    console.error("Wipe endpoint error:", err);
+    res.status(500).json({ status: "error", error: err.message });
+  }
+});
+
+app.post("/api/campaign-tags/reset", requireAuth, async (req, res) => {
+  try {
+    // Wipe all tags first
+    const { error: e1 } = await supabase.from("campaign_tags").delete().not("id", "is", null);
+    if (e1) throw e1;
+    
+    // Seed defaults
+    const defaults = ['Product', 'Newsletter', 'Lifecycle', 'Win-back', 'Metric Campaign'];
+    const { error: e2 } = await supabase.from("campaign_tags").insert(defaults.map(name => ({ name })));
+    if (e2) throw e2;
+    
+    const tags = await getCampaignTags();
+    res.json({ status: "ok", tags });
   } catch (err: any) {
     res.status(500).json({ status: "error", error: err.message });
   }
@@ -139,8 +255,8 @@ app.post("/api/smtp-config", requireAuth, async (req, res) => {
     });
 
     const profiles = await getSMTPSettings();
-    const logs = await getLogs();
-    res.json({ status: "ok", profiles, logs });
+    const auditLogs = await getAuditLogs();
+    res.json({ status: "ok", profiles, logs: auditLogs });
   } catch (err: any) {
     res.status(500).json({ status: "error", error: err.message });
   }
@@ -153,22 +269,20 @@ app.delete("/api/smtp-config/:id", requireAuth, async (req, res) => {
   try {
     await supabase.from("smtp_settings").delete().eq("id", id);
     const profiles = await getSMTPSettings();
-    const logs = await getLogs();
-    res.json({ status: "ok", profiles, logs });
+    const auditLogs = await getAuditLogs();
+    res.json({ status: "ok", profiles, logs: auditLogs });
   } catch (err: any) {
     res.status(500).json({ status: "error", error: err.message });
   }
 });
 
-// Clear all verification logs
+// Clear all verification/audit logs (technical only)
 app.delete("/api/smtp-logs", requireAuth, async (req, res) => {
   try {
-    // Aggressive delete: anything that has an ID (which is everything)
-    // Using a pattern that Supabase accepts for full table wipes
     const { error } = await supabase
       .from("logs")
       .delete()
-      .neq("id", "INTERNAL_RESERVED_SAFE_ID_NONE_MATCH");
+      .or("subject.eq.Profile Update,subject.eq.Handshake Verification,recipient.eq.System,campaignName.eq.SMTP Test");
 
     if (error) throw error;
 
@@ -261,14 +375,14 @@ app.post("/api/verify-smtp", requireAuth, async (req, res) => {
         .eq("gmailAddress", smtpUser);
 
       const profiles = await getSMTPSettings();
-      const dbLogs = await getLogs();
+      const auditLogs = await getAuditLogs();
 
       res.json({ 
         status: "ok", 
         isConnected: true, 
         logs, 
         dbProfiles: profiles, 
-        dbLogs: dbLogs 
+        dbLogs: auditLogs 
       });
     } catch (error: any) {
       addLog(`SMTP REV: 535 5.7.8 Username and Password not accepted or connection timeout.`);
@@ -294,7 +408,7 @@ app.post("/api/verify-smtp", requireAuth, async (req, res) => {
         .eq("gmailAddress", smtpUser);
 
       const profiles = await getSMTPSettings();
-      const dbLogs = await getLogs();
+      const auditLogs = await getAuditLogs();
 
       res.json({ 
         status: "auth_error", 
@@ -302,7 +416,7 @@ app.post("/api/verify-smtp", requireAuth, async (req, res) => {
         error: error.message || "Credential authentication failed or custom security block active.", 
         logs,
         dbProfiles: profiles,
-        dbLogs: dbLogs
+        dbLogs: auditLogs
       });
     }
 });
@@ -434,9 +548,8 @@ app.post("/api/ai/humanize", requireAuth, async (req, res) => {
     return res.status(400).json({ status: "error", error: "Text is required." });
   }
 
-  try {
-    console.log("AI Humanize: Requesting OpenRouter for model:", "nvidia/nemotron-3-ultra-550b-a55b:free");
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+  const performAIPost = async (modelSlug: string) => {
+    return await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${apiKey}`,
@@ -445,7 +558,7 @@ app.post("/api/ai/humanize", requireAuth, async (req, res) => {
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+        model: modelSlug,
         messages: [
           {
             role: "system",
@@ -458,16 +571,30 @@ app.post("/api/ai/humanize", requireAuth, async (req, res) => {
         ]
       })
     });
+  };
+
+  try {
+    console.log("AI Humanize: Requesting OpenRouter for primary model...");
+    let response = await performAIPost("meta-llama/llama-3.1-8b-instruct");
+
+    if (!response.ok) {
+      console.warn(`Primary model failed with status ${response.status}. Attempting free fallback...`);
+      // Wait slightly
+      await new Promise(r => setTimeout(r, 400));
+      response = await performAIPost("meta-llama/llama-3.1-8b-instruct:free");
+    }
 
     if (!response.ok) {
       const errorText = await response.text();
-      console.error("OpenRouter API error:", response.status, errorText);
-      let parsedError;
+      console.error("OpenRouter API error (Final Attempt):", response.status, errorText);
+      let parsedError: any;
       try {
         parsedError = JSON.parse(errorText);
-      } catch (e) {}
+      } catch (e) {
+        parsedError = { error: { message: errorText } };
+      }
       
-      const message = parsedError?.error?.message || parsedError?.error || `OpenRouter Error ${response.status}`;
+      const message = parsedError?.error?.message || "AI provider timeout or error. Please retry in a few seconds.";
       return res.status(response.status).json({ status: "error", error: message });
     }
 

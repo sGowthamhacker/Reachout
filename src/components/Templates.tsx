@@ -20,7 +20,7 @@ import { EmailTemplate } from '../types';
 interface TemplatesProps {
   templates: EmailTemplate[];
   onSaveTemplate: (template: EmailTemplate) => void;
-  onDeleteTemplate: (id: string) => void;
+  onDeleteTemplate: (id: string, name: string) => void;
   onSeedTemplates: () => void;
 }
 
@@ -303,7 +303,7 @@ export default function Templates({ templates, onSaveTemplate, onDeleteTemplate,
                       <button
                         id={`delete-template-${t.id}`}
                         onClick={() => {
-                          onDeleteTemplate(t.id);
+                          onDeleteTemplate(t.id, t.name);
                         }}
                         className="text-neutral-500 hover:text-red-500 transition-colors"
                         title="Delete Template"

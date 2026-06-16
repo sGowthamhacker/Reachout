@@ -37,9 +37,19 @@ export default function Dashboard({ campaigns, logs, setActiveTab, setSelectedCa
     ? Math.round(campaignsWithSent.reduce((sum, c) => sum + c.openRate, 0) / campaignsWithSent.length)
     : 0;
 
-  // Calculate true deliverability rate from send logs
-  const totalLogs = logs.length;
-  const successLogs = logs.filter(l => l.status.toLowerCase() === 'success').length;
+  // Filter out system/technical logs so stats only reflect real email outreach
+  const outreachLogs = logs.filter(log => {
+    return !(
+      log.recipient === 'System' || 
+      log.subject === 'Profile Update' || 
+      log.subject === 'Handshake Verification' ||
+      log.campaignName === 'SMTP Test'
+    );
+  });
+
+  // Calculate true deliverability rate from outreach logs only
+  const totalLogs = outreachLogs.length;
+  const successLogs = outreachLogs.filter(l => l.status.toLowerCase() === 'success').length;
   const deliverabilityRate = totalLogs > 0
     ? Math.round((successLogs / totalLogs) * 100)
     : 98; // high default if no logs yet
@@ -49,8 +59,8 @@ export default function Dashboard({ campaigns, logs, setActiveTab, setSelectedCa
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
     .slice(0, 4);
 
-  // Recent 5 send logs
-  const recentLogs = [...logs]
+  // Recent 5 outreach logs
+  const recentLogs = [...outreachLogs]
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
     .slice(0, 5);
 
@@ -122,7 +132,7 @@ export default function Dashboard({ campaigns, logs, setActiveTab, setSelectedCa
             </div>
           </div>
           <div className="mt-4 flex items-center gap-1.5 text-xs text-neutral-400">
-            <span className="text-white font-medium">{logs.length} Total</span>
+            <span className="text-white font-medium">{outreachLogs.length} Total</span>
             <span>indexed logs</span>
           </div>
         </motion.div>

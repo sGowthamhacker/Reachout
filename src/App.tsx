@@ -16,6 +16,7 @@ import SMTPConfig from './components/SMTPConfig';
 import MXValidator from './components/MXValidator';
 import Toasts, { Toast } from './components/Toasts';
 import Login from './components/Login';
+import { ConfirmationModal } from './components/ConfirmationModal';
 
 import { SMTPSettings, EmailTemplate, Campaign, SendLog } from './types';
 
@@ -206,7 +207,103 @@ export default function App() {
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [logs, setLogs] = useState<SendLog[]>([]);
+  const [campaignTags, setCampaignTags] = useState<string[]>([]);
+
   const [toasts, setToasts] = useState<Toast[]>([]);
+
+  const [confirmModal, setConfirmModal] = useState<{
+    isOpen: boolean;
+    title: string;
+    message: string;
+    onConfirm: () => void;
+    confirmText?: string;
+    variant?: 'danger' | 'warning' | 'info';
+  }>({
+    isOpen: false,
+    title: '',
+    message: '',
+    onConfirm: () => {}
+  });
+
+  const showConfirm = (options: {
+    title: string;
+    message: string;
+    onConfirm: () => void;
+    confirmText?: string;
+    variant?: 'danger' | 'warning' | 'info';
+  }) => {
+    setConfirmModal({
+      ...options,
+      isOpen: true
+    });
+  };
+
+  const handleAddTag = async (name: string) => {
+    try {
+      const res = await fetchWithAuth('/api/campaign-tags', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name })
+      });
+      const data = await res.json();
+      if (data.status === 'ok') {
+        setCampaignTags(data.tags);
+        addToast(`'${name}' added to outreach sets.`, 'success');
+      } else {
+        addToast(data.error || 'Failed to add tag.', 'error');
+      }
+    } catch (e: any) {
+      addToast(e.message || 'Failed to add tag.', 'error');
+    }
+  };
+
+  const handleRenameTag = async (oldName: string, newName: string) => {
+    try {
+      const res = await fetchWithAuth('/api/campaign-tags', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newName, oldName })
+      });
+      const data = await res.json();
+      if (data.status === 'ok') {
+        setCampaignTags(data.tags);
+        // Sync local campaigns state
+        setCampaigns(prev => {
+          const next = prev.map(c => c.tag === oldName ? { ...c, tag: newName } : c);
+          saveToStorage('campaigns', next);
+          return next;
+        });
+        addToast('Tag renamed and synced records.', 'success');
+      } else {
+        addToast(data.error || 'Failed to rename tag.', 'error');
+      }
+    } catch (e: any) {
+      addToast(e.message || 'Failed to rename tag.', 'error');
+    }
+  };
+
+  const handleDeleteTag = async (tag: string) => {
+    try {
+      const res = await fetchWithAuth(`/api/campaign-tags/${encodeURIComponent(tag)}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      if (data.status === 'ok') {
+        setCampaignTags(data.tags);
+        // Soft unlink in local state
+        setCampaigns(prev => {
+          const next = prev.map(c => c.tag === tag ? { ...c, tag: null } : c);
+          saveToStorage('campaigns', next);
+          return next;
+        });
+        addToast('Outreach set removed and records unlinked.', 'success');
+      } else {
+        addToast(data.error || 'Failed to delete set.', 'error');
+      }
+    } catch (e: any) {
+      addToast(e.message || 'Failed to delete set.', 'error');
+    }
+  };
 
   // SMTP connection status indicators
   const [isConnected, setIsConnected] = useState<boolean>(true);
@@ -348,6 +445,17 @@ export default function App() {
         } catch (e) {
           console.log('Logs table fetch failed:', e);
         }
+
+        // Fetch campaign tags
+        try {
+          const res = await fetchWithAuth('/api/campaign-tags');
+          const data = await res.json();
+          if (data.status === 'ok') {
+            setCampaignTags(data.tags);
+          }
+        } catch (e) {
+          console.log('Campaign tags fetch failed:', e);
+        }
         
       } catch (error) {
         console.error('Error fetching data:', error);
@@ -455,20 +563,27 @@ export default function App() {
     }
   };
 
-  const handleDeleteTemplate = async (id: string) => {
-    setTemplates(prev => {
-      const next = prev.filter(t => t.id !== id);
-      saveToStorage('templates', next);
-      return next;
+  const handleDeleteTemplate = async (id: string, name: string) => {
+    showConfirm({
+      title: 'Delete Template',
+      message: `Are you sure you want to permanently delete the "${name}" email template?`,
+      confirmText: 'Delete Template',
+      onConfirm: async () => {
+        setTemplates(prev => {
+          const next = prev.filter(t => t.id !== id);
+          saveToStorage('templates', next);
+          return next;
+        });
+        try {
+          const { error } = await supabase.from('templates').delete().eq('id', id);
+          if (error) throw error;
+          addToast('Template deleted', 'success');
+        } catch (e) {
+          console.error('Delete template failed:', e);
+          addToast('Failed to delete template', 'error');
+        }
+      }
     });
-    try {
-      const { error } = await supabase.from('templates').delete().eq('id', id);
-      if (error) throw error;
-      addToast('Template deleted', 'success');
-    } catch (e) {
-      console.error('Delete template failed:', e);
-      addToast('Failed to delete template', 'error');
-    }
   };
 
   const handleSeedTemplates = async () => {
@@ -492,41 +607,71 @@ export default function App() {
   };
 
   const handleSaveCampaign = async (payload: Campaign) => {
+    // Sanitize tag: convert empty string to null for DB foreign key satisfaction
+    const sanitizedPayload = {
+      ...payload,
+      tag: payload.tag && payload.tag.trim() !== '' ? payload.tag : null
+    };
+
     setCampaigns(prev => {
-      const idx = prev.findIndex(c => c.id === payload.id);
+      const idx = prev.findIndex(c => c.id === sanitizedPayload.id);
       let next;
       if (idx > -1) {
         next = [...prev];
-        next[idx] = payload;
+        next[idx] = sanitizedPayload;
       } else {
-        next = [payload, ...prev];
+        next = [sanitizedPayload, ...prev];
       }
       saveToStorage('campaigns', next);
       return next;
     });
     try {
-      const { error } = await supabase.from('campaigns').upsert(payload);
+      const { error } = await supabase.from('campaigns').upsert(sanitizedPayload);
       if (error) throw error;
       addToast('Campaign saved', 'success');
-    } catch (e) {
+    } catch (e: any) {
       console.error('Save campaign failed:', e);
-      addToast('Failed to save campaign', 'error');
+      addToast(e.message || 'Failed to save campaign', 'error');
     }
   };
 
-  const handleDeleteCampaign = async (id: string) => {
-    setCampaigns(prev => {
-      const next = prev.filter(c => c.id !== id);
-      saveToStorage('campaigns', next);
-      return next;
+  const handleDeleteCampaign = async (id: string, name: string) => {
+    showConfirm({
+      title: 'Delete Campaign',
+      message: `Permanently destroy all records for "${name}"? This action cannot be undone.`,
+      confirmText: 'Delete Campaign',
+      onConfirm: async () => {
+        setCampaigns(prev => {
+          const next = prev.filter(c => c.id !== id);
+          saveToStorage('campaigns', next);
+          return next;
+        });
+        try {
+          const { error } = await supabase.from('campaigns').delete().eq('id', id);
+          if (error) throw error;
+          addToast('Campaign deleted', 'success');
+        } catch (e) {
+          console.error('Delete campaign failed:', e);
+          addToast('Failed to delete campaign', 'error');
+        }
+      }
     });
+  };
+
+  const handleDeleteCampaignsByTag = async (tag: string) => {
     try {
-      const { error } = await supabase.from('campaigns').delete().eq('id', id);
+      const { error } = await supabase.from('campaigns').delete().eq('tag', tag);
       if (error) throw error;
-      addToast('Campaign deleted', 'success');
+      
+      setCampaigns(prev => {
+        const next = prev.filter(c => c.tag !== tag);
+        saveToStorage('campaigns', next);
+        return next;
+      });
+      addToast(`All records in '${tag}' set have been purged.`, 'success');
     } catch (e) {
-      console.error('Delete campaign failed:', e);
-      addToast('Failed to delete campaign', 'error');
+      console.error('Delete campaigns by tag failed:', e);
+      addToast('Failed to clear tag set from database', 'error');
     }
   };
 
@@ -810,9 +955,6 @@ export default function App() {
             <div>
               <h1 className="text-lg md:text-xl font-medium text-white flex flex-wrap items-center gap-2">
                 <span>{header.title}</span>
-                <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-red-500/10 border border-red-500/20 text-red-500 font-bold self-center whitespace-nowrap">
-                  v2.1
-                </span>
               </h1>
               <p className="text-xs text-neutral-400 mt-1">{header.subtitle}</p>
             </div>
@@ -847,6 +989,11 @@ export default function App() {
                     smtpSettings={smtpSettings}
                     addToast={addToast}
                     fetchWithAuth={fetchWithAuth}
+                    campaignTags={campaignTags}
+                    onAddTag={handleAddTag}
+                    onDeleteTag={handleDeleteTag}
+                    onRenameTag={handleRenameTag}
+                    showConfirm={showConfirm}
                   />
                 )}
 
@@ -856,6 +1003,11 @@ export default function App() {
                     templates={templates}
                     onAddCampaign={handleSaveCampaign}
                     onDeleteCampaign={handleDeleteCampaign}
+                    onDeleteCampaignsByTag={handleDeleteCampaignsByTag}
+                    campaignTags={campaignTags}
+                    onDeleteTag={handleDeleteTag}
+                    onRenameTag={handleRenameTag}
+                    showConfirm={showConfirm}
                   />
                 )}
 
@@ -885,6 +1037,7 @@ export default function App() {
                     setIsConnected={setIsConnected}
                     addToast={addToast}
                     fetchWithAuth={fetchWithAuth}
+                    showConfirm={showConfirm}
                   />
                 )}
 
@@ -903,14 +1056,19 @@ export default function App() {
           </section>
 
           {/* Global sticky footer banner */}
-          <footer className="py-4 border-t border-neutral-800 text-[10px] text-neutral-500 shrink-0 font-mono flex flex-col sm:flex-row justify-between items-center gap-3 mt-8">
-            <span className="text-center sm:text-left">© 1999–2026 CampSec SaaS. Local encryption cached. All rights reserved.</span>
-            <div className="flex flex-wrap justify-center gap-x-4 gap-y-1">
-              <span>Server protocol: TLSv1.3</span>
-              <span>Local data storage: 128-bit key-indexed</span>
-            </div>
+          <footer className="py-4 border-t border-neutral-800 text-[10px] text-neutral-500 shrink-0 font-sans flex flex-col sm:flex-row justify-between items-center gap-3 mt-8">
+            <span className="text-center sm:text-left">© 2026 CampSec. All rights reserved.</span>
           </footer>
           <Toasts toasts={toasts} removeToast={removeToast} />
+          <ConfirmationModal
+            isOpen={confirmModal.isOpen}
+            onClose={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
+            onConfirm={confirmModal.onConfirm}
+            title={confirmModal.title}
+            message={confirmModal.message}
+            confirmText={confirmModal.confirmText}
+            variant={confirmModal.variant}
+          />
         </motion.main>
       </div>
     </div>

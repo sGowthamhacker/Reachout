@@ -31,8 +31,17 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
 
-  // Filter logs based on search and status
+  // Filter logs based on search, status, and type (exclude system/test logs)
   const filteredLogs = logs.filter(log => {
+    // Filter out technical system logs for transparency in the main outreach view per user request
+    const isSystemLog = 
+      log.recipient === 'System' || 
+      log.subject === 'Profile Update' || 
+      log.subject === 'Handshake Verification' ||
+      log.campaignName === 'SMTP Test';
+
+    if (isSystemLog) return false;
+
     const matchesSearch = 
       log.recipient.toLowerCase().includes(searchTerm.toLowerCase()) ||
       log.subject.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -82,7 +91,7 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <h2 className="text-xl sm:text-2xl font-bold text-white">Outreach Logs</h2>
             <span className="text-xs bg-red-500/10 text-red-500 border border-red-500/20 px-2.5 py-1 rounded font-medium">
-              {logs.length} Total
+              {filteredLogs.length} Total
             </span>
           </div>
           <p className="text-xs sm:text-sm text-neutral-400 mt-1">Real-time receipt diagnostics for past outreach sessions.</p>

@@ -12,31 +12,62 @@ interface CampaignsProps {
   campaigns: Campaign[];
   templates: EmailTemplate[];
   onAddCampaign: (campaign: Campaign) => void;
-  onDeleteCampaign: (id: string) => void;
+  onDeleteCampaign: (id: string, name: string) => void;
+  onDeleteCampaignsByTag: (tag: string) => void;
   onStartCampaignSend?: (id: string) => void;
+  campaignTags: string[];
+  onDeleteTag: (tag: string) => Promise<void>;
+  onRenameTag: (oldName: string, newName: string) => Promise<void>;
+  showConfirm: (options: {
+    title: string;
+    message: string;
+    onConfirm: () => void;
+    confirmText?: string;
+    variant?: 'danger' | 'warning' | 'info';
+  }) => void;
 }
 
 export default function Campaigns({ 
   campaigns, 
   templates, 
   onAddCampaign, 
-  onDeleteCampaign 
+  onDeleteCampaign,
+  onDeleteCampaignsByTag,
+  campaignTags,
+  onDeleteTag,
+  onRenameTag,
+  showConfirm
 }: CampaignsProps) {
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedFilter, setSelectedFilter] = useState<string>('All');
+  const [selectedFilter, setSelectedFilter] = useState<string>('All Sets');
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [editingCampaign, setEditingCampaign] = useState<Campaign | null>(null);
+  const [confirmClearTag, setConfirmClearTag] = useState<string | null>(null);
+
+  // Rename tag state
+  const [isRenamingTag, setIsRenamingTag] = useState(false);
+  const [newTagName, setNewTagName] = useState('');
 
   // New inline campaign states
   const [newCampName, setNewCampName] = useState('');
   const [newCampSubject, setNewCampSubject] = useState('');
-  const [newCampTag, setNewCampTag] = useState<CampaignTag>('Product');
+  const [newCampTag, setNewCampTag] = useState<CampaignTag>(campaignTags[0] || '');
   const [newCampTemplateId, setNewCampTemplateId] = useState('');
   const [newCampRecipientsText, setNewCampRecipientsText] = useState('');
   const [formErr, setFormErr] = useState('');
 
+  // Sync selectedFilter and newCampTag when campaignTags change (e.g. after wipe/reset)
+  React.useEffect(() => {
+    if (selectedFilter !== 'All Sets' && !campaignTags.includes(selectedFilter)) {
+      setSelectedFilter('All Sets');
+    }
+    if (newCampTag && !campaignTags.includes(newCampTag)) {
+      setNewCampTag(campaignTags[0] || '');
+    }
+  }, [campaignTags]);
+
   // Filtering tags config
-  const presentTags = Array.from(new Set(campaigns.map(c => c.tag)));
-  const filterTags = ['All Sets', ...presentTags];
+  const filterTags = ['All Sets', ...campaignTags];
 
   // Search and Tag Filter application
   const filteredCampaigns = campaigns.filter(camp => {
@@ -50,6 +81,22 @@ export default function Campaigns({
   });
 
   // Inline submit action
+  const handleDeleteCampaignLocal = (id: string, name: string) => {
+    onDeleteCampaign(id, name);
+  };
+
+  const handleClearSetLocal = (tag: string) => {
+    showConfirm({
+      title: 'Purge Dataset',
+      message: `Are you absolutely sure? This will permanently DELETE all campaign records and activity logs associated with the "${tag}" outreach set. This action is irreversible.`,
+      confirmText: 'Purge Set',
+      onConfirm: () => {
+        onDeleteCampaignsByTag(tag);
+        setConfirmClearTag(null);
+      }
+    });
+  }
+
   const handleCreateCampaign = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCampName.trim() || !newCampSubject.trim() || !newCampRecipientsText.trim()) {
@@ -68,35 +115,59 @@ export default function Campaigns({
       return;
     }
 
-    // Seed realistic open & click rate metrics for this newly completed campaign so the metrics fill wonderfully
-    const finalOpenRate = Math.round(55 + Math.random() * 35); // mock metrics inside 55-90 range
-    const finalClickRate = Math.round(finalOpenRate * 0.4);
+    if (editingCampaign) {
+      const updatedCampaign: Campaign = {
+        ...editingCampaign,
+        name: newCampName.trim(),
+        subject: newCampSubject.trim(),
+        templateId: newCampTemplateId || 'custom',
+        recipients: emails,
+        tag: newCampTag,
+        totalRecipients: emails.length,
+      };
+      onAddCampaign(updatedCampaign);
+    } else {
+      // Seed realistic open & click rate metrics for this newly completed campaign so the metrics fill wonderfully
+      const finalOpenRate = Math.round(55 + Math.random() * 35); // mock metrics inside 55-90 range
+      const finalClickRate = Math.round(finalOpenRate * 0.4);
 
-    const newCampaign: Campaign = {
-      id: `camp-${Date.now()}`,
-      name: newCampName.trim(),
-      subject: newCampSubject.trim(),
-      templateId: newCampTemplateId || 'custom',
-      status: 'completed', // Created inline form defaults immediately to beautiful complete status
-      recipients: emails,
-      tag: newCampTag,
-      openRate: finalOpenRate,
-      clickRate: finalClickRate,
-      sentCount: emails.length,
-      totalRecipients: emails.length,
-      timestamp: new Date().toISOString(),
-    };
+      const newCampaign: Campaign = {
+        id: `camp-${Date.now()}`,
+        name: newCampName.trim(),
+        subject: newCampSubject.trim(),
+        templateId: newCampTemplateId || 'custom',
+        status: 'completed', // Created inline form defaults immediately to beautiful complete status
+        recipients: emails,
+        tag: newCampTag,
+        openRate: finalOpenRate,
+        clickRate: finalClickRate,
+        sentCount: emails.length,
+        totalRecipients: emails.length,
+        timestamp: new Date().toISOString(),
+      };
 
-    onAddCampaign(newCampaign);
+      onAddCampaign(newCampaign);
+    }
 
     // reset fields
     setNewCampName('');
     setNewCampSubject('');
     setNewCampRecipientsText('');
     setNewCampTemplateId('');
-    setNewCampTag('Product');
+    setNewCampTag(campaignTags[0] || '');
     setFormErr('');
     setIsFormOpen(false);
+    setEditingCampaign(null);
+  };
+
+  const handleEditClick = (camp: Campaign) => {
+    setEditingCampaign(camp);
+    setNewCampName(camp.name);
+    setNewCampSubject(camp.subject);
+    setNewCampTag(camp.tag);
+    setNewCampTemplateId(camp.templateId);
+    setNewCampRecipientsText(camp.recipients.join(', '));
+    setIsFormOpen(true);
   };
 
   const handleTemplateSelection = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -139,7 +210,7 @@ export default function Campaigns({
       <motion.div variants={itemVariants} className="bg-neutral-900 border border-neutral-800 rounded-xl overflow-hidden flex flex-col">
         <div className="px-4 sm:px-6 py-4 border-b border-neutral-800 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-4 bg-neutral-900/50">
           {/* Tab Filter items */}
-          <div id="filter-tabs-bar" className="flex flex-wrap items-center gap-1.5">
+          <div id="filter-tabs-bar" className="flex flex-wrap items-center gap-1.5 flex-1">
             {filterTags.map(tag => (
               <button
                 key={tag}
@@ -154,6 +225,102 @@ export default function Campaigns({
                 {tag}
               </button>
             ))}
+
+            {selectedFilter !== 'All Sets' && (
+              <div className="flex items-center gap-2 ml-auto md:ml-2">
+                {isRenamingTag ? (
+                  <div className="flex items-center gap-1.5 animate-fadeIn">
+                    <input 
+                      type="text" 
+                      value={newTagName}
+                      onChange={(e) => setNewTagName(e.target.value)}
+                      className="bg-neutral-800 border border-neutral-700 rounded px-2 py-1 text-xs text-white outline-none"
+                      autoFocus
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          onRenameTag(selectedFilter, newTagName);
+                          setSelectedFilter(newTagName);
+                          setIsRenamingTag(false);
+                        }
+                      }}
+                    />
+                    <button 
+                      onClick={() => {
+                        onRenameTag(selectedFilter, newTagName);
+                        setSelectedFilter(newTagName);
+                        setIsRenamingTag(false);
+                      }}
+                      className="px-2 py-1 bg-white text-black text-[10px] font-bold rounded"
+                    >
+                      SAVE
+                    </button>
+                    <button onClick={() => setIsRenamingTag(false)} className="px-2 py-1 bg-neutral-800 text-neutral-400 text-[10px] font-bold rounded hover:text-white">
+                      CANCEL
+                    </button>
+                  </div>
+                ) : confirmClearTag === selectedFilter ? (
+                  <div className="flex items-center gap-1.5 animate-fadeIn">
+                    <span className="text-[10px] text-red-500 font-bold uppercase trekking-wider px-2">Purge '{selectedFilter}' content?</span>
+                    <button
+                      onClick={() => {
+                        onDeleteCampaignsByTag(selectedFilter);
+                        setConfirmClearTag(null);
+                      }}
+                      className="px-2 py-1 bg-red-600 text-white text-[10px] font-bold rounded hover:bg-red-700 transition-colors"
+                    >
+                      PURGE
+                    </button>
+                    <button
+                      onClick={() => setConfirmClearTag(null)}
+                      className="px-2 py-1 bg-neutral-800 text-neutral-400 text-[10px] font-bold rounded hover:text-white"
+                    >
+                      CANCEL
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => {
+                        setIsRenamingTag(true);
+                        setNewTagName(selectedFilter);
+                      }}
+                      className="flex items-center gap-1 px-2.5 py-1.5 text-neutral-500 hover:text-white hover:bg-neutral-800 rounded-md text-xs font-medium transition-all"
+                      title="Rename this set"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      onClick={() => handleClearSetLocal(selectedFilter)}
+                      className="flex items-center gap-1 px-2.5 py-1.5 text-neutral-500 hover:text-red-500 hover:bg-red-500/5 rounded-md text-xs font-medium transition-all"
+                      title="Clear campaigns in this set"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Clear Set</span>
+                    </button>
+
+                    <button
+                      onClick={async () => {
+                        showConfirm({
+                          title: 'Remove Outreach Tab',
+                          message: `Permanently remove the outreach set "${selectedFilter}" and unlink its campaigns? Campaigns will remain but will be untagged.`,
+                          confirmText: 'Remove Tab',
+                          onConfirm: async () => {
+                            await onDeleteTag(selectedFilter);
+                            setSelectedFilter('All Sets');
+                          }
+                        });
+                      }}
+                      className="flex items-center gap-1 px-2.5 py-1.5 text-neutral-500 hover:text-red-400 hover:bg-red-500/5 rounded-md text-xs font-bold tracking-tight transition-all border border-neutral-800 hover:border-red-500/20"
+                      title="Remove tag entirely"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>REMOVE TAB</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2.5 w-full md:w-auto">
@@ -191,12 +358,15 @@ export default function Campaigns({
           >
             <div className="flex justify-between items-start pb-3 border-b border-neutral-800">
               <div>
-                <h3 className="text-md font-bold text-white">Create Inline Campaign</h3>
-                <p className="text-xs text-neutral-400 mt-0.5">Quickly register external campaign records and logs</p>
+                <h3 className="text-md font-bold text-white">{editingCampaign ? 'Edit Campaign' : 'Create Inline Campaign'}</h3>
+                <p className="text-xs text-neutral-400 mt-0.5">{editingCampaign ? 'Update campaign details and recipients' : 'Quickly register external campaign records and logs'}</p>
               </div>
               <button 
                 type="button" 
-                onClick={() => setIsFormOpen(false)}
+                onClick={() => {
+                  setIsFormOpen(false);
+                  setEditingCampaign(null);
+                }}
                 className="text-neutral-500 hover:text-white"
               >
                 <X className="w-4 h-4" />
@@ -225,11 +395,9 @@ export default function Campaigns({
                   onChange={(e) => setNewCampTag(e.target.value as CampaignTag)}
                   className="w-full bg-neutral-800 border border-neutral-700 rounded-lg py-2 px-3 text-sm text-white outline-none focus:border-red-500 transition-colors"
                 >
-                  <option value="Product">Product</option>
-                  <option value="Newsletter">Newsletter</option>
-                  <option value="Lifecycle">Lifecycle</option>
-                  <option value="Win-back">Win-back</option>
-                  <option value="Metric Campaign">Metric Campaign</option>
+                  {campaignTags.map(tag => (
+                    <option key={tag} value={tag}>{tag}</option>
+                  ))}
                 </select>
               </div>
 
@@ -285,13 +453,13 @@ export default function Campaigns({
             )}
 
             <div className="flex justify-end pt-2">
-              <button
-                type="submit"
-                id="inline-campaign-submit"
-                className="px-5 py-2 bg-white hover:bg-neutral-200 text-black font-medium text-sm rounded-lg transition-colors"
-              >
-                Save Campaign
-              </button>
+                  <button
+                    type="submit"
+                    id="inline-campaign-submit"
+                    className="px-5 py-2 bg-white hover:bg-neutral-200 text-black font-medium text-sm rounded-lg transition-colors"
+                  >
+                    {editingCampaign ? 'Save Changes' : 'Save Campaign'}
+                  </button>
             </div>
           </form>
         )}
@@ -403,7 +571,7 @@ export default function Campaigns({
                   <div className="flex items-center sm:pr-2 min-w-fit shrink-0">
                     <button
                       id={`edit-campaign-${camp.id}`}
-                      onClick={() => console.log('Edit action triggered for', camp.id)}
+                      onClick={() => handleEditClick(camp)}
                       className="p-2 text-neutral-500 hover:text-white hover:bg-neutral-800 rounded transition-colors"
                       title="Edit Campaign"
                     >
@@ -411,7 +579,7 @@ export default function Campaigns({
                     </button>
                     <button
                       id={`delete-campaign-${camp.id}`}
-                      onClick={() => onDeleteCampaign(camp.id)}
+                      onClick={() => handleDeleteCampaignLocal(camp.id, camp.name)}
                       className="p-2 text-neutral-500 hover:text-red-500 hover:bg-neutral-800 rounded transition-colors"
                       title="Delete Campaign"
                     >

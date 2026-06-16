@@ -10,6 +10,8 @@ import {
   FileCode, 
   Plus, 
   X, 
+  Trash2,
+  Edit3,
   AlertCircle, 
   CheckCircle2, 
   FileText, 
@@ -32,6 +34,17 @@ interface ComposeProps {
   smtpSettings?: SMTPSettings;
   addToast: (message: string, type: 'success' | 'error') => void;
   fetchWithAuth?: (url: string, options?: RequestInit) => Promise<Response>;
+  campaignTags: string[];
+  onAddTag: (name: string) => Promise<void>;
+  onDeleteTag: (tag: string) => Promise<void>;
+  onRenameTag: (oldName: string, newName: string) => Promise<void>;
+  showConfirm: (options: {
+    title: string;
+    message: string;
+    onConfirm: () => void;
+    confirmText?: string;
+    variant?: 'danger' | 'warning' | 'info';
+  }) => void;
 }
 
 export default function Compose({ 
@@ -42,15 +55,81 @@ export default function Compose({
   senderName,
   smtpSettings,
   addToast,
-  fetchWithAuth = fetch
+  fetchWithAuth = fetch,
+  campaignTags,
+  onAddTag,
+  onDeleteTag,
+  onRenameTag,
+  showConfirm
 }: ComposeProps) {
   // Input fields
   const [campaignName, setCampaignName] = useState('');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
-  const [selectedTag, setSelectedTag] = useState<CampaignTag>('Product');
+  const [selectedTag, setSelectedTag] = useState<CampaignTag>(campaignTags[0] || '');
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
+
+  // Sync selectedTag when the tag list changes externally (like a reset or wipe)
+  useEffect(() => {
+    if (campaignTags.length > 0) {
+      if (!selectedTag || !campaignTags.includes(selectedTag)) {
+        setSelectedTag(campaignTags[0]);
+      }
+    } else {
+      setSelectedTag('');
+    }
+  }, [campaignTags]);
+
   const [isHumanizing, setIsHumanizing] = useState(false);
+  const [showManageTags, setShowManageTags] = useState(false);
+  const [newTagInput, setNewTagInput] = useState('');
+  const [editingTagIndex, setEditingTagIndex] = useState<number | null>(null);
+  const [editTagValue, setEditTagValue] = useState('');
+
+  const handleAddTagLocal = async () => {
+    const trimmed = newTagInput.trim();
+    if (!trimmed) {
+      addToast('Tag label cannot be empty.', 'error');
+      return;
+    }
+    await onAddTag(trimmed);
+    if (!selectedTag) setSelectedTag(trimmed);
+    setNewTagInput('');
+  };
+
+  const handleSaveTagRenameLocal = async () => {
+    const trimmed = editTagValue.trim();
+    if (!trimmed) {
+      addToast('Tag label cannot be empty.', 'error');
+      return;
+    }
+
+    if (editingTagIndex !== null) {
+      const oldTag = campaignTags[editingTagIndex];
+      // Check if rename target exists already
+      if (campaignTags.includes(trimmed) && trimmed !== oldTag) {
+        addToast('This tag already exists.', 'error');
+        return;
+      }
+
+      await onRenameTag(oldTag, trimmed);
+      if (selectedTag === oldTag) setSelectedTag(trimmed);
+      setEditingTagIndex(null);
+    }
+  };
+
+  const handleDeleteTagLocal = async (e: React.MouseEvent, tag: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    showConfirm({
+      title: 'Remove Outreach Set',
+      message: `Permanently delete the outreach set "${tag}"? Campaigns using this set will be unlinked.`,
+      confirmText: 'Delete Set',
+      onConfirm: async () => {
+        await onDeleteTag(tag);
+      }
+    });
+  };
 
   const handleHumanize = async () => {
     if (!body.trim()) {
@@ -480,17 +559,117 @@ export default function Compose({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
                 <label htmlFor="comp-tag" className="block text-sm font-medium text-neutral-400 mb-2">Metric Campaign Tag</label>
-                <select 
-                  id="comp-tag"
-                  value={selectedTag}
-                  onChange={(e) => setSelectedTag(e.target.value as CampaignTag)}
-                  className="w-full bg-neutral-800 border border-neutral-700 focus:border-red-500 rounded-lg py-2.5 px-4 text-white outline-none transition-colors"
-                >
-                  <option value="Product">Product Launch</option>
-                  <option value="Newsletter">Newsletter Blast</option>
-                  <option value="Lifecycle">Lifecycle Sequence</option>
-                  <option value="Win-back">Win-back Promo</option>
-                </select>
+                <div className="flex gap-2">
+                  <select 
+                    id="comp-tag"
+                    value={selectedTag}
+                    onChange={(e) => setSelectedTag(e.target.value as CampaignTag)}
+                    className="flex-grow bg-neutral-800 border border-neutral-700 focus:border-red-500 rounded-lg py-2.5 px-4 text-white outline-none transition-colors"
+                  >
+                    {campaignTags.map(tag => (
+                      <option key={tag} value={tag}>{tag}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setShowManageTags(!showManageTags)}
+                    className="p-2.5 bg-neutral-800 border border-neutral-700 rounded-lg text-neutral-400 hover:text-white"
+                  >
+                    {showManageTags ? <X className="w-5 h-5"/> : <Edit3 className="w-5 h-5"/>}
+                  </button>
+                </div>
+                
+                {showManageTags && (
+                  <div className="mt-4 p-5 bg-neutral-900 border border-neutral-700/50 rounded-2xl space-y-5 animate-slideUp shadow-2xl relative overflow-hidden">
+                    {/* Background accent */}
+                    <div className="absolute top-0 right-0 w-32 h-32 bg-red-600/5 rounded-full -mr-16 -mt-16 blur-3xl pointer-events-none" />
+                    
+                    <div className="flex justify-between items-center pb-2.5 border-b border-neutral-800/80">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-1.5 h-4 bg-red-600 rounded-full shadow-[0_0_8px_rgba(220,38,38,0.4)]" />
+                        <span className="text-[11px] uppercase font-black tracking-widest text-neutral-200">System Sets Control</span>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2">
+                      <input 
+                        type="text"
+                        value={newTagInput}
+                        onChange={(e) => setNewTagInput(e.target.value)}
+                        placeholder="Add new outreach set..."
+                        className="flex-grow bg-neutral-800 border border-neutral-700 rounded-xl py-2 px-3 text-xs text-white outline-none focus:border-red-500/50 transition-all shadow-inner"
+                      />
+                      <button 
+                        type="button" 
+                        onClick={handleAddTagLocal} 
+                        className="bg-red-600 hover:bg-red-500 active:scale-95 px-4 py-2 rounded-xl text-white text-xs font-bold transition-all shadow-lg shadow-red-600/20"
+                      >
+                        ADD
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5 max-h-[180px] overflow-y-auto pr-1 custom-scrollbar">
+                      {campaignTags.length === 0 ? (
+                        <div className="py-8 text-center border border-dashed border-neutral-800 rounded-xl">
+                          <span className="text-[10px] text-neutral-600 uppercase tracking-widest font-medium">No Custom Sets Found</span>
+                        </div>
+                      ) : (
+                        campaignTags.map((tag, idx) => (
+                          <div key={tag} className="flex justify-between items-center bg-neutral-800/40 px-3 py-2.5 rounded-xl border border-neutral-800/50 group hover:border-neutral-700 transition-all hover:bg-neutral-800">
+                            {editingTagIndex === idx ? (
+                              <div className="flex-grow flex gap-2">
+                                <input 
+                                  type="text"
+                                  value={editTagValue}
+                                  onChange={(e) => setEditTagValue(e.target.value)}
+                                  className="flex-grow bg-neutral-900 border border-neutral-700 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500/50"
+                                  autoFocus
+                                  onKeyDown={(e) => e.key === 'Enter' && handleSaveTagRenameLocal()}
+                                />
+                                <button onClick={handleSaveTagRenameLocal} className="text-emerald-500 hover:text-emerald-400 p-1 bg-emerald-500/10 rounded-lg">
+                                  <CheckCircle2 className="w-4 h-4" />
+                                </button>
+                                <button onClick={() => setEditingTagIndex(null)} className="text-neutral-500 hover:text-neutral-400 p-1">
+                                  <X className="w-4 h-4" />
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="flex items-center gap-2">
+                                  <div className="w-1.5 h-1.5 bg-neutral-700 rounded-full" />
+                                  <span className="text-xs text-neutral-300 group-hover:text-white transition-colors truncate max-w-[140px]">{tag}</span>
+                                </div>
+                                <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                                  <button 
+                                    type="button" 
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setEditingTagIndex(idx);
+                                      setEditTagValue(tag);
+                                    }} 
+                                    className="text-neutral-500 hover:text-white transition-colors p-1.5 hover:bg-neutral-700 rounded-lg"
+                                    title="Rename"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5"/>
+                                  </button>
+                                  <button 
+                                    type="button" 
+                                    onClick={(e) => handleDeleteTagLocal(e, tag)} 
+                                    className="text-neutral-500 hover:text-red-500 transition-colors p-1.5 hover:bg-red-500/10 rounded-lg"
+                                    title="Remove Set"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5"/>
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div>

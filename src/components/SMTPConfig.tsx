@@ -85,6 +85,13 @@ interface SMTPConfigProps {
   setIsConnected: (connected: boolean) => void;
   addToast?: (message: string, type: 'success' | 'error') => void;
   fetchWithAuth?: (url: string, options?: RequestInit) => Promise<Response>;
+  showConfirm: (options: {
+    title: string;
+    message: string;
+    onConfirm: () => void;
+    confirmText?: string;
+    variant?: 'danger' | 'warning' | 'info';
+  }) => void;
 }
 
 interface DBProfile {
@@ -117,7 +124,8 @@ export default function SMTPConfig({
   isConnected, 
   setIsConnected,
   addToast,
-  fetchWithAuth = fetch
+  fetchWithAuth = fetch,
+  showConfirm
 }: SMTPConfigProps) {
   // Field values
   const [gmailAddress, setGmailAddress] = useState(smtpSettings.gmailAddress);
@@ -391,20 +399,25 @@ export default function SMTPConfig({
 
   // Delete a profile from the database
   const handleDeleteProfile = async (id: string, email: string) => {
-    if (confirm(`Are you sure you want to remove configured profile for ${email}?`)) {
-      try {
-        const res = await fetchWithAuth(`/api/smtp-config/${id}`, {
-          method: 'DELETE'
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-          setDbProfiles(data.profiles || []);
-          setDbLogs(data.logs || []);
+    showConfirm({
+      title: 'Remove Configuration',
+      message: `Are you sure you want to remove the configured profile for ${email}? This will delete the entry from the database.`,
+      confirmText: 'Remove Profile',
+      onConfirm: async () => {
+        try {
+          const res = await fetchWithAuth(`/api/smtp-config/${id}`, {
+            method: 'DELETE'
+          });
+          const data = await res.json();
+          if (data.status === 'ok') {
+            setDbProfiles(data.profiles || []);
+            setDbLogs(data.logs || []);
+          }
+        } catch (err) {
+          console.error('Failed to delete profile:', err);
         }
-      } catch (err) {
-        console.error('Failed to delete profile:', err);
       }
-    }
+    });
   };
 
   // Clear all SMTP logs from database
@@ -975,10 +988,22 @@ export default function SMTPConfig({
           </div>
 
           <div className="space-y-3 max-h-[290px] overflow-y-auto pr-1">
-            {dbLogs.length === 0 ? (
+            {dbLogs.filter(l => 
+              l.recipient === 'System' || 
+              l.subject === 'Profile Update' || 
+              l.subject === 'Handshake Verification' ||
+              l.campaignName === 'SMTP Test'
+            ).length === 0 ? (
               <div className="text-center py-10 text-xs text-neutral-600 italic">No database status handshakes logged yet.</div>
             ) : (
-              dbLogs.map((log) => (
+              dbLogs
+                .filter(l => 
+                  l.recipient === 'System' || 
+                  l.subject === 'Profile Update' || 
+                  l.subject === 'Handshake Verification' ||
+                  l.campaignName === 'SMTP Test'
+                )
+                .map((log) => (
                 <div key={log.id} className="p-3 bg-black/40 border border-neutral-800 rounded-lg flex flex-col gap-2 hover:border-neutral-700 transition-colors group">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] text-neutral-500 font-mono flex items-center gap-1">
