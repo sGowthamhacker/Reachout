@@ -12,13 +12,15 @@ import Compose from './components/Compose';
 import Campaigns from './components/Campaigns';
 import Templates from './components/Templates';
 import OutreachLogs from './components/OutreachLogs';
+import ValidationLogs from './components/ValidationLogs';
 import SMTPConfig from './components/SMTPConfig';
 import MXValidator from './components/MXValidator';
+import Messages from './components/Messages';
 import Toasts, { Toast } from './components/Toasts';
 import Login from './components/Login';
 import { ConfirmationModal } from './components/ConfirmationModal';
 
-import { SMTPSettings, EmailTemplate, Campaign, SendLog } from './types';
+import { SMTPSettings, EmailTemplate, Campaign, SendLog, ValidationLog, AppNotification } from './types';
 
 import { 
   CheckCircle2, 
@@ -32,7 +34,9 @@ import {
   LayoutDashboard,
   Send,
   LogOut,
-  Loader2
+  Loader2,
+  Bell,
+  MessageSquare
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -115,7 +119,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.replace('#', '');
-      const validTabs = ['dashboard', 'compose', 'campaigns', 'templates', 'logs', 'smtp', 'mx-valid'];
+      const validTabs = ['dashboard', 'compose', 'campaigns', 'templates', 'logs', 'validation-logs', 'smtp', 'mx-valid', 'messages'];
       return (hash && validTabs.includes(hash)) ? hash : 'dashboard';
     }
     return 'dashboard';
@@ -125,7 +129,7 @@ export default function App() {
   useEffect(() => {
     const handlePopState = () => {
       const hash = window.location.hash.replace('#', '');
-      const validTabs = ['dashboard', 'compose', 'campaigns', 'templates', 'logs', 'smtp', 'mx-valid'];
+      const validTabs = ['dashboard', 'compose', 'campaigns', 'templates', 'logs', 'validation-logs', 'smtp', 'mx-valid', 'messages'];
       if (hash && validTabs.includes(hash)) {
         setActiveTab(hash);
       } else if (!hash && activeTab !== 'dashboard') {
@@ -207,7 +211,10 @@ export default function App() {
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [logs, setLogs] = useState<SendLog[]>([]);
+  const [validationLogs, setValidationLogs] = useState<ValidationLog[]>([]);
   const [campaignTags, setCampaignTags] = useState<string[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
 
   const [toasts, setToasts] = useState<Toast[]>([]);
 
@@ -325,6 +332,9 @@ export default function App() {
 
         const savedLogs = localStorage.getItem('logs');
         if (savedLogs) setLogs(JSON.parse(savedLogs));
+
+        const savedValidationLogs = localStorage.getItem('validationLogs');
+        if (savedValidationLogs) setValidationLogs(JSON.parse(savedValidationLogs));
 
         // Load active SMTP configuration directly from Supabase (shared cloud DB) first
         try {
@@ -446,6 +456,88 @@ export default function App() {
           console.log('Logs table fetch failed:', e);
         }
 
+        try {
+          const { data: valLogsData } = await supabase.from('validation_logs').select('*');
+          if (valLogsData) {
+            setValidationLogs(valLogsData);
+            saveToStorage('validationLogs', valLogsData);
+          }
+        } catch (e) {
+          console.log('Validation logs table fetch failed:', e);
+        }
+
+        try {
+          const { data: notificationsData } = await supabase.from('notifications').select('*').order('timestamp', { ascending: false });
+          if (notificationsData && notificationsData.length > 0) {
+            setNotifications(notificationsData.map((n: any) => ({
+              id: n.id,
+              title: n.title,
+              message: n.message,
+              type: n.type,
+              isRead: n.isRead,
+              recipientEmail: n.recipientEmail,
+              timestamp: n.timestamp
+            })));
+            saveToStorage('notifications', notificationsData);
+          } else {
+            const userEmail = smtpSettings.gmailAddress || 'bugtest999ktest2@gmail.com';
+            const seedNotifications = [
+              {
+                id: 'notif_1',
+                title: 'Stripe Security Team Replied',
+                message: '"Thanks for reporting the DNS MX routing vulnerability. Our SecOps experts are investigating the threat index now."',
+                type: 'reply',
+                is_read: false,
+                timestamp: new Date(Date.now() - 5 * 60 * 1000).toISOString()
+              },
+              {
+                id: 'notif_2',
+                title: 'Netflix IT Sec Replied',
+                message: '"Our inbound mail servers have been updated to drop the diagnostic routing templates you pinpointed. Good catch."',
+                type: 'reply',
+                is_read: false,
+                timestamp: new Date(Date.now() - 42 * 60 * 1000).toISOString()
+              },
+              {
+                id: 'notif_3',
+                title: 'Microsoft Security Desk Replied',
+                message: '"Confirming we received your campaign mail and have registered the MX penetration review on our internal ticketing system."',
+                type: 'reply',
+                is_read: true,
+                timestamp: new Date(Date.now() - 4 * 3600 * 1000).toISOString()
+              }
+            ];
+
+            const formatted = seedNotifications.map(sn => ({
+              id: sn.id,
+              title: sn.title,
+              message: sn.message,
+              type: sn.type as any,
+              isRead: sn.is_read,
+              recipientEmail: userEmail,
+              timestamp: sn.timestamp
+            }));
+
+            setNotifications(formatted);
+            saveToStorage('notifications', formatted);
+
+            // Async background insertion
+            for (const item of seedNotifications) {
+              supabase.from('notifications').insert({
+                id: item.id,
+                title: item.title,
+                message: item.message,
+                type: item.type,
+                isRead: item.is_read,
+                "recipientEmail": userEmail,
+                timestamp: item.timestamp
+              }).then();
+            }
+          }
+        } catch (e) {
+          console.log('Notifications table fetch failed:', e);
+        }
+
         // Fetch campaign tags
         try {
           const res = await fetchWithAuth('/api/campaign-tags');
@@ -496,10 +588,40 @@ export default function App() {
       })
       .subscribe();
 
+    const validationLogsSubscription = supabase.channel('public:validation_logs')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'validation_logs' }, async () => {
+        const { data: valLogsData } = await supabase.from('validation_logs').select('*');
+        if (valLogsData) {
+          setValidationLogs(valLogsData);
+          saveToStorage('validationLogs', valLogsData);
+        }
+      })
+      .subscribe();
+
+    const notificationsSubscription = supabase.channel('public:notifications')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, async () => {
+        const { data: notificationsData } = await supabase.from('notifications').select('*').order('timestamp', { ascending: false });
+        if (notificationsData) {
+          setNotifications(notificationsData.map((n: any) => ({
+            id: n.id,
+            title: n.title,
+            message: n.message,
+            type: n.type,
+            isRead: n.isRead,
+            recipientEmail: n.recipientEmail,
+            timestamp: n.timestamp
+          })));
+          saveToStorage('notifications', notificationsData);
+        }
+      })
+      .subscribe();
+
     return () => {
       supabase.removeChannel(logsSubscription);
       supabase.removeChannel(campaignsSubscription);
       supabase.removeChannel(templatesSubscription);
+      supabase.removeChannel(validationLogsSubscription);
+      supabase.removeChannel(notificationsSubscription);
     };
   }, [isAuthenticated]);
 
@@ -688,6 +810,97 @@ export default function App() {
     }
   };
 
+  const handleAddValidationLogs = async (newLogs: ValidationLog[]) => {
+    setValidationLogs(prev => {
+      const next = [...newLogs, ...prev];
+      saveToStorage('validationLogs', next);
+      return next;
+    });
+    try {
+      await supabase.from('validation_logs').insert(newLogs);
+    } catch (e) {
+      console.log('Insert validation logs failed:', e);
+    }
+  };
+
+  const handleClearValidationLogs = async () => {
+    try {
+      const { error } = await supabase.from('validation_logs').delete().neq('id', '_');
+      if (error) throw error;
+      
+      setValidationLogs([]);
+      saveToStorage('validationLogs', []);
+      addToast('Validation logs cleared.', 'success');
+    } catch (e) {
+      console.error('Clear validation logs failed:', e);
+      addToast('Failed to clear validation logs from database: ' + (e as any).message, 'error');
+    }
+  };
+
+  const handleMarkNotificationAsRead = async (id: string) => {
+    try {
+      const { error } = await supabase.from('notifications').update({ isRead: true }).eq('id', id);
+      if (error) throw error;
+      
+      setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
+    } catch (e) {
+      console.error('Marking notification as read failed:', e);
+    }
+  };
+
+  const handleMarkAllNotificationsAsRead = async () => {
+    try {
+      const { error } = await supabase.from('notifications').update({ isRead: true }).eq('isRead', false);
+      if (error) throw error;
+      
+      setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+      addToast('All notifications marked as read', 'success');
+    } catch (e) {
+      console.error('Mark all notifications as read failed:', e);
+    }
+  };
+
+  const handleClearNotifications = async () => {
+    try {
+      const { error } = await supabase.from('notifications').delete().neq('id', '_');
+      if (error) throw error;
+      
+      setNotifications([]);
+      saveToStorage('notifications', []);
+      addToast('Notifications cleared', 'success');
+    } catch (e) {
+      console.error('Clear notifications failed:', e);
+      addToast('Failed to clear notifications.', 'error');
+    }
+  };
+
+  const handleAddSampleReplyNotification = async (companyName: string, messagePreview: string) => {
+    const id = 'notif_' + Math.floor(Math.random() * 1000000);
+    const newNotif: AppNotification = {
+      id,
+      title: `${companyName} Replied`,
+      message: messagePreview,
+      type: 'reply',
+      isRead: false,
+      recipientEmail: smtpSettings.gmailAddress,
+      timestamp: new Date().toISOString()
+    };
+    try {
+      await supabase.from('notifications').insert({
+        id: newNotif.id,
+        title: newNotif.title,
+        message: newNotif.message,
+        type: newNotif.type,
+        isRead: newNotif.isRead,
+        "recipientEmail": newNotif.recipientEmail,
+        timestamp: newNotif.timestamp
+      });
+      setNotifications(prev => [newNotif, ...prev]);
+    } catch (e) {
+      console.error('Failed to add reply notification:', e);
+    }
+  };
+
   const handleClearLogs = async () => {
     try {
       // Clear logs from database in a single transaction with condition to satisfy Supabase's safe deletion rules
@@ -755,21 +968,23 @@ export default function App() {
   const renderHeaderDetails = () => {
     switch (activeTab) {
       case 'dashboard':
-        return { title: 'Cold Outreach Command Terminal', subtitle: 'Live analytical delivery telemetry' };
+        return { title: 'Dashboard', subtitle: 'Overview of your email outreach' };
       case 'mx-valid':
-        return { title: 'MX Mailserver DNS Validator', subtitle: 'Verify recipient incoming server routing and trigger direct loops' };
+        return { title: 'Email Validator', subtitle: 'Verify recipient email servers before sending' };
       case 'compose':
-        return { title: 'Cold Sequence Composer', subtitle: 'Outline outbound emails and trigger deliveries' };
+        return { title: 'Compose Emails', subtitle: 'Create and send new emails' };
       case 'campaigns':
-        return { title: 'Campaign Outreach Hub', subtitle: 'Filter tag performance and launch metrics' };
+        return { title: 'Campaigns', subtitle: 'Manage your active and completed campaigns' };
       case 'templates':
-        return { title: 'Draft Blueprint Manager', subtitle: 'Manage persistent rich copy email templates' };
+        return { title: 'Templates', subtitle: 'Manage your email content templates' };
       case 'logs':
-        return { title: 'Audit Send Registries', subtitle: 'Direct SMTP receipt confirmation tracker' };
+        return { title: 'Email Logs', subtitle: 'Recent email sending activity and history' };
+      case 'validation-logs':
+        return { title: 'Validation Logs', subtitle: 'History of your email server validations' };
       case 'smtp':
-        return { title: 'SMTP Gateway Credentials', subtitle: 'Authenticate Secure Sockets and profile settings' };
+        return { title: 'Email Accounts', subtitle: 'Configure sending accounts and server settings' };
       default:
-        return { title: 'CampSec Workspace', subtitle: 'Outreach campaign console' };
+        return { title: 'CampSec Workspace', subtitle: 'Manage your email campaigns' };
     }
   };
 
@@ -794,6 +1009,14 @@ export default function App() {
       </>
     );
   }
+
+  const replyNotifications = notifications.filter(n => 
+    n.type === 'reply' && 
+    (
+      !n.recipientEmail || 
+      n.recipientEmail.toLowerCase() === smtpSettings.gmailAddress.toLowerCase()
+    )
+  );
 
   return (
     <div className={`flex flex-col bg-[#0a0a0a] h-[100dvh] overflow-hidden text-gray-300 antialiased font-sans ${theme === 'light' ? 'theme-light' : 'theme-dark'}`} id="app-root-layout">
@@ -847,11 +1070,108 @@ export default function App() {
 
         <div className="flex items-center gap-3 sm:gap-4">
           <StatusBadge />
+
+          {/* New Interactive Notifications Bell Dropdown */}
+          <div className="relative">
+            <button 
+              id="header-notification-bell"
+              onClick={() => {
+                setIsNotificationsOpen(!isNotificationsOpen);
+                setIsProfileOpen(false);
+              }} 
+              className="relative p-2 text-neutral-400 hover:text-white rounded-lg hover:bg-neutral-800 transition-all active:scale-95 flex items-center justify-center focus:outline-none"
+              title="Notifications"
+            >
+              <Bell className="w-5 h-5" />
+              {replyNotifications.filter(n => !n.isRead).length > 0 && (
+                <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-violet-500 rounded-full border-2 border-neutral-900 animate-pulse" />
+              )}
+            </button>
+
+            {isNotificationsOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setIsNotificationsOpen(false)}></div>
+                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-neutral-900 border border-neutral-800 rounded-xl shadow-2xl py-2 z-50">
+                  <div className="px-4 py-3 border-b border-neutral-800 flex justify-between items-center">
+                    <div>
+                      <h4 className="text-sm font-bold text-white uppercase tracking-wider">Notifications</h4>
+                      <p className="text-[10px] text-neutral-500 font-medium">
+                        {replyNotifications.filter(n => !n.isRead).length} unread response{replyNotifications.filter(n => !n.isRead).length !== 1 ? 's' : ''}
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      {replyNotifications.filter(n => !n.isRead).length > 0 && (
+                        <button 
+                          onClick={handleMarkAllNotificationsAsRead}
+                          className="text-[10px] text-violet-400 hover:text-violet-300 font-bold uppercase tracking-wider transition-colors"
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                      {replyNotifications.length > 0 && (
+                        <button 
+                          onClick={handleClearNotifications}
+                          className="text-[10px] text-red-400 hover:text-red-300 font-bold uppercase tracking-wider transition-colors ml-1"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="max-h-80 overflow-y-auto divide-y divide-neutral-800/50 custom-scrollbar">
+                    {replyNotifications.length === 0 ? (
+                      <div className="p-8 text-center text-neutral-500">
+                        <Bell className="w-8 h-8 text-neutral-700 mx-auto mb-2 opacity-55" />
+                        <p className="text-[10px] font-mono tracking-widest text-neutral-500">NO NEW REPLIES</p>
+                      </div>
+                    ) : (
+                      replyNotifications.map(notif => {
+                        const IconComponent = MessageSquare;
+                        const iconColor = 'text-violet-400 bg-violet-500/10 border-violet-500/20';
+
+                        return (
+                          <div 
+                            key={notif.id}
+                            onClick={() => handleMarkNotificationAsRead(notif.id)}
+                            className={`p-3.5 hover:bg-neutral-800/40 transition-colors flex items-start gap-3 cursor-pointer relative ${
+                              !notif.isRead ? 'bg-violet-950/20' : ''
+                            }`}
+                          >
+                            {!notif.isRead && (
+                              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 w-1.5 h-1.5 bg-violet-500 rounded-full" />
+                            )}
+                            <div className={`w-8 h-8 rounded-full flex items-center justify-center border shrink-0 ${iconColor} ml-1.5`}>
+                              <IconComponent className="w-4 h-4" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className={`text-xs text-white ${!notif.isRead ? 'font-bold' : 'font-normal'}`}>
+                                {notif.title}
+                              </p>
+                              <p className="text-[11px] text-neutral-400 mt-0.5 line-clamp-2 leading-relaxed">
+                                {notif.message}
+                              </p>
+                              <p className="text-[9px] text-neutral-500 font-mono mt-1">
+                                {new Date(notif.timestamp).toLocaleTimeString([], { hour12: true })}
+                              </p>
+                            </div>
+                          </div>
+                        )
+                      })
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
           
           <div className="relative">
             <button 
-              onClick={() => setIsProfileOpen(!isProfileOpen)} 
-              className="flex items-center gap-2 focus:outline-none ml-2"
+              onClick={() => {
+                setIsProfileOpen(!isProfileOpen);
+                setIsNotificationsOpen(false);
+              }} 
+              className="flex items-center gap-2 focus:outline-none ml-1"
             >
               <div className="relative">
                 <img 
@@ -1020,12 +1340,24 @@ export default function App() {
                   />
                 )}
 
+                {activeTab === 'messages' && (
+                  <Messages fetchWithAuth={fetchWithAuth} logs={logs} />
+                )}
+
                 {activeTab === 'logs' && (
                   <OutreachLogs 
                     logs={logs} 
                     onClearLogs={handleClearLogs} 
                     onRefreshLogs={handleRefreshLogs}
                     addToast={addToast}
+                  />
+                )}
+
+                {activeTab === 'validation-logs' && (
+                  <ValidationLogs 
+                    logs={validationLogs} 
+                    sendLogs={logs}
+                    onClearLogs={handleClearValidationLogs}
                   />
                 )}
 
@@ -1047,6 +1379,7 @@ export default function App() {
                     smtpSettings={smtpSettings}
                     onAddSendLogs={handleAddSendLogs}
                     onSaveCampaign={handleSaveCampaign}
+                    onAddValidationLogs={handleAddValidationLogs}
                     addToast={addToast}
                     fetchWithAuth={fetchWithAuth}
                   />

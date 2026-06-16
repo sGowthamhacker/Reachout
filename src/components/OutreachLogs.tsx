@@ -206,7 +206,7 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
                     {log.campaignName || 'Manual'}
                   </td>
                   <td className="p-4 text-neutral-500 text-xs whitespace-nowrap">
-                    {new Date(log.timestamp).toLocaleString()}
+                    {new Date(log.timestamp).toLocaleString([], { dateStyle: 'short', timeStyle: 'short', hour12: true })}
                   </td>
                   <td className="p-4 text-right whitespace-nowrap">
                     <div className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-black border tracking-wider shadow-sm transition-all duration-300 ${

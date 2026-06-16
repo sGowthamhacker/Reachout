@@ -449,7 +449,7 @@ export default function Compose({
                 <h3 className="text-lg font-title font-bold text-white">Sequential Dispatch Active</h3>
               </div>
               <p className="text-xs text-zinc-400 mt-1">
-                Campaign: <strong className="text-zinc-200">{campaignName}</strong> | Dispatching with CampSec core engine.
+                Campaign: <strong className="text-zinc-200">{campaignName}</strong> | Dispatching emails securely.
               </p>
             </div>
             
@@ -587,7 +587,7 @@ export default function Compose({
                     <div className="flex justify-between items-center pb-2.5 border-b border-neutral-800/80">
                       <div className="flex items-center gap-2.5">
                         <div className="w-1.5 h-4 bg-red-600 rounded-full shadow-[0_0_8px_rgba(220,38,38,0.4)]" />
-                        <span className="text-[11px] uppercase font-black tracking-widest text-neutral-200">System Sets Control</span>
+                        <span className="text-[11px] uppercase font-black tracking-widest text-neutral-200">Email Set Control</span>
                       </div>
                     </div>
 
@@ -858,7 +858,7 @@ export default function Compose({
 
                 <div className="border-t border-neutral-800 pt-4 mt-4">
                   <p className="text-xs text-neutral-500">
-                    ⚠️ Delivery throttling is active. System sends 1 email every second to prevent deliverability bounces.
+                    ⚠️ Delivery throttling is active. Sends 1 email every second to prevent deliverability issues.
                   </p>
                 </div>
               </div>

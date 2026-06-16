@@ -1,6 +1,6 @@
 {
   "name": "CampSec",
-  "description": "Secure Outreach & Security Verification Workspace",
+  "description": "Secure Outreach Workspace",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

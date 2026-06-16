@@ -10,7 +10,9 @@ import {
   Send, 
   FileCode, 
   History,
+  MessageSquare,
   ShieldCheck,
+  CheckCircle2,
   Sun,
   Moon,
   LogOut
@@ -31,10 +33,12 @@ export default function Sidebar({ activeTab, setActiveTab, theme, toggleTheme, o
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'compose', label: 'Compose', icon: PenTool },
-    { id: 'mx-valid', label: 'MX Validator', icon: ShieldCheck },
     { id: 'campaigns', label: 'Campaigns', icon: Send },
+    { id: 'mx-valid', label: 'MX Validator', icon: ShieldCheck },
     { id: 'templates', label: 'Templates', icon: FileCode },
+    { id: 'messages', label: 'Messages', icon: MessageSquare },
     { id: 'logs', label: 'Send Logs', icon: History },
+    { id: 'validation-logs', label: 'Validation Logs', icon: CheckCircle2 },
   ];
 
   return (

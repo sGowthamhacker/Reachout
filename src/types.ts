@@ -50,3 +50,24 @@ export interface SendLog {
   timestamp: string;
   error?: string;
 }
+
+export interface ValidationLog {
+  id: string;
+  email: string;
+  isValid: boolean;
+  timestamp: string;
+  mxRecords?: string[];
+  error?: string;
+  details?: string;
+}
+
+export interface AppNotification {
+  id: string;
+  title: string;
+  message: string;
+  type: 'info' | 'reply' | 'success' | 'alert';
+  isRead: boolean;
+  recipientEmail?: string;
+  timestamp: string;
+}
+

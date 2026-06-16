@@ -69,13 +69,35 @@ CREATE TABLE IF NOT EXISTS logs (
     timestamp TIMESTAMPTZ DEFAULT now()
 );
 
+-- 5b. Validation Logs (Email status verification history)
+CREATE TABLE IF NOT EXISTS validation_logs (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    "isValid" BOOLEAN DEFAULT false,
+    "mxRecords" JSONB,
+    error TEXT,
+    details TEXT,
+    timestamp TIMESTAMPTZ DEFAULT now()
+);
+
+-- 5c. Notifications (System alerts and company replies history)
+CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    type TEXT NOT NULL DEFAULT 'info', -- 'info', 'reply', 'success', 'alert'
+    "isRead" BOOLEAN DEFAULT false,
+    "recipientEmail" TEXT,
+    timestamp TIMESTAMPTZ DEFAULT now()
+);
+
 -- 6. Authentication Tokens
 CREATE TABLE IF NOT EXISTS auth_tokens (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     email TEXT NOT NULL,
     token TEXT NOT NULL,
-    is_used BOOLEAN DEFAULT false,
-    expires_at TIMESTAMPTZ NOT NULL,
+    "isUsed" BOOLEAN DEFAULT false,
+    "expiresAt" TIMESTAMPTZ NOT NULL,
     created_at TIMESTAMPTZ DEFAULT now()
 );
 
@@ -83,7 +105,7 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
 CREATE TABLE IF NOT EXISTS sessions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     email TEXT NOT NULL,
-    expires_at TIMESTAMPTZ NOT NULL,
+    "expiresAt" TIMESTAMPTZ NOT NULL,
     created_at TIMESTAMPTZ DEFAULT now()
 );
 
@@ -91,7 +113,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS idx_campaigns_tag ON campaigns(tag);
 CREATE INDEX IF NOT EXISTS idx_logs_timestamp ON logs(timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_auth_tokens_email ON auth_tokens(email);
-CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions("expiresAt");
 
 -- 8. MAINTENANCE & RESET SNIPPETS (Run these manually if needed)
 /*
@@ -110,6 +132,12 @@ TRUNCATE TABLE auth_tokens CASCADE;
 TRUNCATE TABLE smtp_settings CASCADE;
 */
 
+-- Index for performance optimization on validation logs
+CREATE INDEX IF NOT EXISTS idx_validation_logs_timestamp ON validation_logs(timestamp DESC);
+
+-- Index for performance optimization on notifications
+CREATE INDEX IF NOT EXISTS idx_notifications_timestamp ON notifications(timestamp DESC);
+
 -- Enable RLS (Optional - recommended for production)
 -- ALTER TABLE campaign_tags ENABLE ROW LEVEL SECURITY;
 -- ALTER TABLE smtp_settings ENABLE ROW LEVEL SECURITY;
@@ -118,3 +146,4 @@ TRUNCATE TABLE smtp_settings CASCADE;
 -- ALTER TABLE logs ENABLE ROW LEVEL SECURITY;
 -- ALTER TABLE auth_tokens ENABLE ROW LEVEL SECURITY;
 -- ALTER TABLE sessions ENABLE ROW LEVEL SECURITY;
+-- ALTER TABLE validation_logs ENABLE ROW LEVEL SECURITY;

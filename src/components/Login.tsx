@@ -91,7 +91,7 @@ export default function Login({ onLogin }: LoginProps) {
       const data = await res.json();
       
       if (data.status === 'ok') {
-        addToast("Handshake verified. Accessing terminal...", "success");
+        addToast("Authentication verified. Logging in...", "success");
         localStorage.setItem('isAuthenticated', 'true');
         // Small delay to allow toast to be seen
         setTimeout(() => {
@@ -370,7 +370,7 @@ export default function Login({ onLogin }: LoginProps) {
 
         <div className="bg-neutral-950/50 border-t border-neutral-800 p-4 font-mono text-[9px] text-neutral-600 flex justify-between uppercase">
           <span>Encrypted Session</span>
-          <span>CAMPSEC_CORE v2.1</span>
+          <span>VERSION v2.1</span>
         </div>
       </motion.div>
     </div>

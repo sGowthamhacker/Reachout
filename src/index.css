@@ -394,3 +394,9 @@ th {
   background-color: rgba(239, 68, 68, 0.1) !important;
   color: #ef4444 !important;
 }
+
+@media (max-width: 768px) {
+  html {
+    font-size: 12px;
+  }
+}

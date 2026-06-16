@@ -8,6 +8,8 @@ import fs from "fs";
 import { createClient } from "@supabase/supabase-js";
 import crypto from "crypto";
 import cookieParser from "cookie-parser";
+import imaps from "imap-simple";
+import { simpleParser } from "mailparser";
 
 dotenv.config();
 
@@ -648,6 +650,120 @@ app.post("/api/send-email", requireAuth, async (req, res) => {
   } catch (error: any) {
     console.error("Error sending email:", error);
     res.status(500).json({ status: "error", error: error.message || 'Failed to send' });
+  }
+});
+
+// IMAP Polling for Messages
+app.get("/api/messages/poll", requireAuth, async (req, res) => {
+  try {
+    const profiles = await getSMTPSettings();
+    const primary = profiles?.find((p: any) => p.id === "primary") || (profiles && profiles.length > 0 ? profiles[0] : null);
+
+    if (!primary || !primary.appPassword) {
+      return res.status(400).json({ status: "error", error: "SMTP/IMAP not configured with an App Password." });
+    }
+
+    const config = {
+      imap: {
+        user: primary.gmailAddress,
+        password: primary.appPassword,
+        host: "imap.gmail.com",
+        port: 993,
+        tls: true,
+        tlsOptions: { rejectUnauthorized: false },
+        authTimeout: 10000
+      }
+    };
+
+    const connection = await imaps.connect(config);
+    await connection.openBox("INBOX");
+
+    // Fetch emails from the last 7 days
+    const delay = 7 * 24 * 3600 * 1000;
+    const since = new Date(Date.now() - delay);
+    const searchCriteria = ["ALL", ["SINCE", since.toISOString()]];
+    const fetchOptions = {
+        bodies: [""],
+        struct: true,
+        markSeen: false
+    };
+
+    const messages = await connection.search(searchCriteria, fetchOptions);
+    
+    const parsedThreads = [];
+    for (const msg of messages) {
+      const all = msg.parts.find((part: any) => part.which === "");
+      if (all) {
+        const id = msg.attributes.uid;
+        const idHeader = "Imap-Id: "+id+"\r\n";
+        const emailContent = await simpleParser(idHeader + all.body);
+
+        // Very basic thread abstraction
+        if (emailContent.from?.value[0]?.address !== primary.gmailAddress) {
+            let cleanText = emailContent.text || emailContent.textAsHtml || "Empty Body";
+            // Strip common email quoted text block
+            const replySplitters = [
+              /On\s[\s\S]+?wrote:/i,
+              /From:\s/i,
+              /___+/i,
+              /---\s*Original Message\s*---/i,
+              />/
+            ];
+            
+            for (const splitter of replySplitters) {
+              const parts = cleanText.split(splitter);
+              if (parts.length > 1) {
+                cleanText = parts[0];
+              }
+            }
+            
+            cleanText = cleanText.replace(/On\s.+$/im, '').trim();
+            // Remove any trailing commas or stray quotes
+            cleanText = cleanText.replace(/,\s*$/, '').replace(/^["']|["']$/g, '').trim();
+
+            const notifId = `reply_${id}`;
+            try {
+              const { data: existing } = await supabase.from('notifications').select('id').eq('id', notifId).maybeSingle();
+              if (!existing) {
+                const companyName = emailContent.from?.value[0]?.name || emailContent.from?.value[0]?.address || 'Company';
+                await supabase.from('notifications').insert({
+                  id: notifId,
+                  title: `${companyName} Replied`,
+                  message: cleanText.substring(0, 150) + (cleanText.length > 150 ? '...' : ''),
+                  type: 'reply',
+                  isRead: false,
+                  "recipientEmail": primary.gmailAddress,
+                  timestamp: emailContent.date?.toISOString() || new Date().toISOString()
+                });
+              }
+            } catch (err) {
+              console.error('Error inserting IMAP polling notification:', err);
+            }
+
+           parsedThreads.push({
+             id: String(id),
+             recipient: emailContent.from?.value[0]?.address,
+             campaign: "Captured Reply",
+             sentAt: "N/A",
+             repliedAt: emailContent.date?.toLocaleTimeString([], { hour12: true }) || "Unknown",
+             subject: emailContent.subject,
+             outbound: "Waiting for matching sent context...",
+             inbound: cleanText,
+             status: 'replied'
+           });
+        }
+      }
+    }
+    
+    connection.end();
+
+    // Sort by most recent
+    parsedThreads.reverse();
+
+    res.json({ status: "ok", threads: parsedThreads.slice(0, 50) });
+  } catch (error: any) {
+    console.error("IMAP Polling error:", error);
+    res.status(500).json({ status: "error", error: error.message });
   }
 });
 

@@ -18,7 +18,7 @@ import {
   Inbox,
   X
 } from 'lucide-react';
-import { EmailTemplate, SMTPSettings, SendLog, Campaign } from '../types';
+import { EmailTemplate, SMTPSettings, SendLog, Campaign, ValidationLog } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface MXValidatorProps {
@@ -26,6 +26,7 @@ interface MXValidatorProps {
   smtpSettings: SMTPSettings;
   onAddSendLogs: (logs: SendLog[]) => void;
   onSaveCampaign: (campaign: Campaign) => void;
+  onAddValidationLogs?: (logs: ValidationLog[]) => void;
   addToast: (message: string, type: 'success' | 'error') => void;
   fetchWithAuth?: (url: string, options?: RequestInit) => Promise<Response>;
 }
@@ -41,6 +42,7 @@ export default function MXValidator({
   smtpSettings, 
   onAddSendLogs,
   onSaveCampaign,
+  onAddValidationLogs,
   addToast,
   fetchWithAuth = fetch
 }: MXValidatorProps) {
@@ -56,7 +58,7 @@ export default function MXValidator({
   const [selectedEmails, setSelectedEmails] = useState<string[]>([]);
   const terminalEndRef = React.useRef<HTMLDivElement>(null);
 
-  // Auto-scroll terminal
+  // Auto-scroll output
   useEffect(() => {
     if (terminalEndRef.current) {
       terminalEndRef.current.scrollIntoView({ behavior: 'smooth' });
@@ -89,6 +91,8 @@ export default function MXValidator({
     setResults([]);
     setCurrentValidatingEmail('');
     
+    const currentRunResults: ValidationResult[] = [];
+    
     for (const email of list) {
         try {
             setCurrentValidatingEmail(email);
@@ -109,9 +113,12 @@ export default function MXValidator({
               result = { email, isValid: false, reason: data.error || 'Validation error' };
             }
             
+            currentRunResults.push(result);
             setResults(prev => [...prev, result]);
         } catch (err: any) {
-            setResults(prev => [...prev, { email, isValid: false, reason: 'Network failure' }]);
+            const errorResult = { email, isValid: false, reason: 'Network failure' };
+            currentRunResults.push(errorResult);
+            setResults(prev => [...prev, errorResult]);
         }
         
         // Wait 1 second between requests (shorter delay if many, but safe)
@@ -124,6 +131,19 @@ export default function MXValidator({
     
     setIsValidating(false);
     setCurrentValidatingEmail('');
+    
+    // Store logs globally
+    if (onAddValidationLogs) {
+      const logsToSave: ValidationLog[] = currentRunResults.map(r => ({
+        id: crypto.randomUUID(),
+        email: r.email,
+        isValid: r.isValid,
+        timestamp: new Date().toISOString(),
+        error: r.reason,
+        details: r.isValid ? 'Server verified' : (r.reason || 'Failed to verify')
+      }));
+      onAddValidationLogs(logsToSave);
+    }
   };
 
   const validEmails = results.filter(r => r.isValid).map(r => r.email);
@@ -216,7 +236,7 @@ export default function MXValidator({
       setLogsList(prev => [log, ...prev]);
       setSentCount(prev => prev + 1);
       
-      // Instantly register log in global state so main dashboard live telemetry feed updates
+      // Instantly register log in global state so main dashboard feed updates
       onAddSendLogs([log]);
 
       // Instantly push progressive contact index back to the campaign list in parent state
@@ -312,7 +332,7 @@ export default function MXValidator({
           </div>
         )}
 
-        {/* Live Validation Terminal (Dynamic Feed) */}
+        {/* Live Validation Output (Dynamic Feed) */}
         {(isValidating || results.length > 0) && (
           <div className="bg-[#050505] border border-neutral-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col">
             <div className="bg-[#111111] px-4 py-2 border-b border-neutral-800 flex items-center justify-between">
@@ -339,7 +359,7 @@ export default function MXValidator({
               )}
               {results.map((r, i) => (
                 <div key={i} className="flex items-center gap-2 animate-in fade-in slide-in-from-left-1 duration-200">
-                  <span className="text-zinc-600">[{new Date().toLocaleTimeString([], { hour12: false })}]</span>
+                  <span className="text-zinc-600">[{new Date().toLocaleTimeString([], { hour12: true })}]</span>
                   <span className="text-zinc-400 truncate max-w-[120px]">{r.email}</span>
                   <span className="text-zinc-700">...</span>
                   {r.isValid ? (
@@ -351,7 +371,7 @@ export default function MXValidator({
               ))}
               {isValidating && (
                 <div className="flex items-center gap-2 animate-pulse">
-                  <span className="text-zinc-600">[{new Date().toLocaleTimeString([], { hour12: false })}]</span>
+                  <span className="text-zinc-600">[{new Date().toLocaleTimeString([], { hour12: true })}]</span>
                   <span className="text-red-500 truncate max-w-[120px]">{currentValidatingEmail}</span>
                   <span className="text-zinc-500">RESOLVING...</span>
                   <Loader2 className="w-2.5 h-2.5 animate-spin text-red-500" />
@@ -599,7 +619,7 @@ export default function MXValidator({
         {logsList.length > 0 && (
           <div className="bg-[#111111] border border-neutral-800 p-5 rounded-2xl shadow-xl flex flex-col gap-3 animate-fadeIn max-h-72 overflow-y-auto custom-scrollbar">
             <h4 className="text-xs font-mono text-zinc-400 border-b border-neutral-800 pb-2 flex items-center justify-between">
-              <span>DISPATCH TELEMETRY LOGS</span>
+              <span>DISPATCH LOGS</span>
               <span className="text-[10px] text-zinc-600">({logsList.filter(l => l.status === 'success').length} OK)</span>
             </h4>
             <div className="space-y-1.5">

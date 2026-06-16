@@ -327,7 +327,7 @@ export default function Dashboard({ campaigns, logs, setActiveTab, setSelectedCa
                       <p className="text-xs text-neutral-400 mt-0.5 truncate">{log.subject}</p>
                       <div className="flex items-center gap-2 mt-1">
                         <p className="text-[10px] text-neutral-500 uppercase tracking-wider">
-                          {new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          {new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })}
                         </p>
                         {log.error && (
                           <span className="text-[10px] text-red-500 truncate">- {log.error}</span>

@@ -344,7 +344,7 @@ export default function SMTPConfig({
       setTestOutputLogs(prev => [...prev, `[DB_WARN] Could not write automatically to server database, testing inputs directly.`]);
     }
 
-    setTestOutputLogs(prev => [...prev, `[SOCKET] Triggering Nodemailer server-side validation gateway...`]);
+    setTestOutputLogs(prev => [...prev, `Action: Triggering Nodemailer server-side validation...`]);
     
     try {
       const res = await fetchWithAuth('/api/verify-smtp', {
@@ -448,7 +448,7 @@ export default function SMTPConfig({
     }
   };
 
-  // Clear terminal logs
+  // Clear output logs
   const handleClearTerminal = () => {
     setTestOutputLogs([]);
     setTestError('');
@@ -458,7 +458,7 @@ export default function SMTPConfig({
   return (
     <div className="space-y-8" id="smtp-root-container">
       
-      {/* 2-Column form and terminal diagnostic block */}
+      {/* 2-Column form and output block */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         
         {/* Outbound SMTP form setup */}
@@ -468,7 +468,7 @@ export default function SMTPConfig({
             <div>
               <h2 className="text-lg font-bold text-white flex items-center gap-2">
                 <Server className="w-5 h-5 text-red-500" />
-                <span>Outbound Database SMTP Gateway</span>
+                <span>Email Server Configuration</span>
               </h2>
               <p className="text-xs text-neutral-400 mt-1">Configure database-persisted credentials to verify mailserver pathways.</p>
             </div>
@@ -690,14 +690,14 @@ export default function SMTPConfig({
           </form>
         </div>
 
-        {/* Real Backend Handshake feedback terminal */}
+        {/* Real Backend Handshake feedback output */}
         <div className="bg-neutral-900 border border-neutral-800 p-6 md:p-8 rounded-xl flex flex-col h-full min-h-[380px] shadow-xl relative">
           <div className="absolute top-0 right-0 w-24 h-24 bg-red-600/5 rounded-full blur-3xl pointer-events-none" />
           
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-white text-md flex items-center gap-2">
               <Terminal className="w-5 h-5 text-red-500" />
-              <span>Real DB SMTP Test Terminal</span>
+              <span>Email Server Test Output</span>
             </h3>
             {testOutputLogs.length > 0 && (
               <button
@@ -767,7 +767,7 @@ export default function SMTPConfig({
                     <div>1. Go to your <a href="https://myaccount.google.com" target="_blank" rel="referrer noopener" className="underline text-red-400 font-bold hover:text-red-300">Google Account Dashboard</a>.</div>
                     <div>2. Navigate to the <strong>Security</strong> section and make sure <strong>2-Step Verification</strong> is turned <span className="text-emerald-500 font-bold">ON</span>.</div>
                     <div>3. Use the search bar in your Google Account settings, search for &quot;<strong>App Passwords</strong>&quot;.</div>
-                    <div>4. Provide a label name (e.g., &quot;CampSec Admin App&quot;) and click <strong>Create</strong>.</div>
+                    <div>4. Provide a label name (e.g., &quot;CampSec App&quot;) and click <strong>Create</strong>.</div>
                     <div>5. Copy the generated <strong>16-character code</strong> (typically formatted like <span className="bg-neutral-900 border border-neutral-700 px-1 py-0.5 text-white rounded font-bold">abcd efgh ijkl mnop</span>).</div>
                     <div>6. Strip any spaces or keep them intact, paste it directly into the <strong>Gmail App Password</strong> input above, and click <strong>Update & Save to DB</strong>, then retry testing.</div>
                   </div>
@@ -852,7 +852,7 @@ export default function SMTPConfig({
                 <thead>
                   <tr className="border-b border-neutral-800/80 text-neutral-500 uppercase tracking-widest text-[9px] font-bold">
                     <th className="py-3 px-2">Sender</th>
-                    <th className="py-3 px-2">Gateway</th>
+                    <th className="py-3 px-2">Account</th>
                     <th className="py-3 px-2">Last Handshake</th>
                     <th className="py-3 px-2">Status</th>
                     <th className="py-3 px-2 text-right">Actions</th>
@@ -881,7 +881,7 @@ export default function SMTPConfig({
                       <td className="py-3.5 px-2 text-neutral-400 text-[10px] font-mono whitespace-nowrap">
                         <div className="flex items-center gap-1.5 group-hover:text-red-500/80 transition-colors">
                            <Calendar className="w-3 h-3 text-neutral-600" />
-                           {p.lastVerified ? new Date(p.lastVerified).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'Never'}
+                           {p.lastVerified ? new Date(p.lastVerified).toLocaleString([], { dateStyle: 'short', timeStyle: 'short', hour12: true }) : 'Never'}
                         </div>
                       </td>
                       <td className="py-3.5 px-2">
@@ -1008,7 +1008,7 @@ export default function SMTPConfig({
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] text-neutral-500 font-mono flex items-center gap-1">
                       <History className="w-3 h-3" />
-                      {new Date(log.timestamp).toLocaleTimeString()}
+                      {new Date(log.timestamp).toLocaleTimeString([], { hour12: true })}
                     </span>
                     <div className={`flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-tighter ${
                       log.status.toLowerCase() === 'success' 
@@ -1033,7 +1033,7 @@ export default function SMTPConfig({
                       <span className="text-[9px] text-neutral-500 font-mono group-hover:text-red-500/70 transition-colors shrink-0">{log.recipient || 'N/A'}</span>
                     </h5>
                     <p className="text-[10px] text-neutral-400 mt-1.5 leading-relaxed italic">
-                      {log.error || log.details || (log.subject ? `Action "${log.subject}" completed via server gateway.` : 'Handshake sequence validated via server gateway.')}
+                      {log.error || log.details || (log.subject ? `Action "${log.subject}" completed via server.` : 'Connection validated via server.')}
                     </p>
                   </div>
                 </div>
