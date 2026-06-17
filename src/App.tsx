@@ -19,6 +19,7 @@ import Messages from './components/Messages';
 import Toasts, { Toast } from './components/Toasts';
 import Login from './components/Login';
 import { ConfirmationModal } from './components/ConfirmationModal';
+import AIChatAssistant from './components/AIChatAssistant';
 
 import { SMTPSettings, EmailTemplate, Campaign, SendLog, ValidationLog, AppNotification } from './types';
 
@@ -215,6 +216,7 @@ export default function App() {
   const [campaignTags, setCampaignTags] = useState<string[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [composePrefillEmails, setComposePrefillEmails] = useState<string[]>([]);
 
   const [toasts, setToasts] = useState<Toast[]>([]);
 
@@ -243,6 +245,11 @@ export default function App() {
       ...options,
       isOpen: true
     });
+  };
+
+  const handleForwardToCompose = (emails: string[]) => {
+    setComposePrefillEmails(emails);
+    setActiveTab('compose');
   };
 
   const handleAddTag = async (name: string) => {
@@ -468,7 +475,7 @@ export default function App() {
 
         try {
           const { data: notificationsData } = await supabase.from('notifications').select('*').order('timestamp', { ascending: false });
-          if (notificationsData && notificationsData.length > 0) {
+          if (notificationsData) {
             setNotifications(notificationsData.map((n: any) => ({
               id: n.id,
               title: n.title,
@@ -479,60 +486,6 @@ export default function App() {
               timestamp: n.timestamp
             })));
             saveToStorage('notifications', notificationsData);
-          } else {
-            const userEmail = smtpSettings.gmailAddress || 'bugtest999ktest2@gmail.com';
-            const seedNotifications = [
-              {
-                id: 'notif_1',
-                title: 'Stripe Security Team Replied',
-                message: '"Thanks for reporting the DNS MX routing vulnerability. Our SecOps experts are investigating the threat index now."',
-                type: 'reply',
-                is_read: false,
-                timestamp: new Date(Date.now() - 5 * 60 * 1000).toISOString()
-              },
-              {
-                id: 'notif_2',
-                title: 'Netflix IT Sec Replied',
-                message: '"Our inbound mail servers have been updated to drop the diagnostic routing templates you pinpointed. Good catch."',
-                type: 'reply',
-                is_read: false,
-                timestamp: new Date(Date.now() - 42 * 60 * 1000).toISOString()
-              },
-              {
-                id: 'notif_3',
-                title: 'Microsoft Security Desk Replied',
-                message: '"Confirming we received your campaign mail and have registered the MX penetration review on our internal ticketing system."',
-                type: 'reply',
-                is_read: true,
-                timestamp: new Date(Date.now() - 4 * 3600 * 1000).toISOString()
-              }
-            ];
-
-            const formatted = seedNotifications.map(sn => ({
-              id: sn.id,
-              title: sn.title,
-              message: sn.message,
-              type: sn.type as any,
-              isRead: sn.is_read,
-              recipientEmail: userEmail,
-              timestamp: sn.timestamp
-            }));
-
-            setNotifications(formatted);
-            saveToStorage('notifications', formatted);
-
-            // Async background insertion
-            for (const item of seedNotifications) {
-              supabase.from('notifications').insert({
-                id: item.id,
-                title: item.title,
-                message: item.message,
-                type: item.type,
-                isRead: item.is_read,
-                "recipientEmail": userEmail,
-                timestamp: item.timestamp
-              }).then();
-            }
           }
         } catch (e) {
           console.log('Notifications table fetch failed:', e);
@@ -937,7 +890,7 @@ export default function App() {
       let finalClick = existingCampaign.clickRate;
       
       // Randomly simulate premium campaign metrics once it successfully completes sending
-      if (status === 'completed' && existingCampaign.recipients.length > 0) {
+      if (status === 'completed' && existingCampaign.status !== 'completed' && existingCampaign.recipients.length > 0) {
         finalOpen = Math.round(55 + Math.random() * 32); // gold/green range
         finalClick = Math.round(finalOpen * 0.35);
       }
@@ -1314,6 +1267,8 @@ export default function App() {
                     onDeleteTag={handleDeleteTag}
                     onRenameTag={handleRenameTag}
                     showConfirm={showConfirm}
+                    prefillEmails={composePrefillEmails}
+                    onClearPrefill={() => setComposePrefillEmails([])}
                   />
                 )}
 
@@ -1337,6 +1292,8 @@ export default function App() {
                     onSaveTemplate={handleSaveTemplate}
                     onDeleteTemplate={handleDeleteTemplate}
                     onSeedTemplates={handleSeedTemplates}
+                    addToast={addToast}
+                    fetchWithAuth={fetchWithAuth}
                   />
                 )}
 
@@ -1382,6 +1339,7 @@ export default function App() {
                     onAddValidationLogs={handleAddValidationLogs}
                     addToast={addToast}
                     fetchWithAuth={fetchWithAuth}
+                    onForwardToCompose={handleForwardToCompose}
                   />
                 )}
               </motion.div>
@@ -1393,6 +1351,7 @@ export default function App() {
             <span className="text-center sm:text-left">© 2026 CampSec. All rights reserved.</span>
           </footer>
           <Toasts toasts={toasts} removeToast={removeToast} />
+          <AIChatAssistant fetchWithAuth={fetchWithAuth} theme={theme} />
           <ConfirmationModal
             isOpen={confirmModal.isOpen}
             onClose={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}

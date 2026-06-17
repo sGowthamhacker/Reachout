@@ -395,6 +395,40 @@ th {
   color: #ef4444 !important;
 }
 
+/* AI Co-pilot Specific Overrides to guarantee perfect readability in both themes */
+#app-root-layout.theme-light #ai-co-pilot-panel {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important; /* slate-300 */
+}
+
+#app-root-layout.theme-light #ai-co-pilot-panel .bg-neutral-950 {
+  background-color: #ffffff !important;
+}
+
+#app-root-layout.theme-light #ai-co-pilot-panel .bg-neutral-900 {
+  background-color: #f1f5f9 !important; /* slate-100 */
+}
+
+#app-root-layout.theme-light #ai-co-pilot-panel .border-neutral-800 {
+  border-color: #e2e8f0 !important;
+}
+
+/* Ensure our text inside emerald bubbles is always pure white regardless of general resets */
+#ai-co-pilot-panel .bg-emerald-600,
+#ai-co-pilot-panel .bg-emerald-600 * {
+  background-color: #059669 !important; /* emerald-600 */
+  color: #ffffff !important;
+}
+
+/* Scrollbar None Utility Class to hide scrollers completely */
+.scrollbar-none {
+  -ms-overflow-style: none !important;  /* IE and Edge */
+  scrollbar-width: none !important;  /* Firefox */
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none !important;             /* Chrome, Safari and Opera */
+}
+
 @media (max-width: 768px) {
   html {
     font-size: 12px;

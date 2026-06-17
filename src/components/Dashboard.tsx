@@ -27,9 +27,6 @@ interface DashboardProps {
 export default function Dashboard({ campaigns, logs, setActiveTab, setSelectedCampaignId }: DashboardProps) {
   // 1. Calculate live statistics
   const totalCampaigns = campaigns.length;
-  
-  // Calculate total sent count across all campaigns
-  const totalSent = campaigns.reduce((acc, c) => acc + (c.sentCount || 0), 0);
 
   // Calculate weighted average open rate for campaigns that have recipients
   const campaignsWithSent = campaigns.filter(c => c.sentCount > 0);
@@ -49,6 +46,7 @@ export default function Dashboard({ campaigns, logs, setActiveTab, setSelectedCa
 
   // Calculate true deliverability rate from outreach logs only
   const totalLogs = outreachLogs.length;
+  const totalSent = totalLogs;
   const successLogs = outreachLogs.filter(l => l.status.toLowerCase() === 'success').length;
   const deliverabilityRate = totalLogs > 0
     ? Math.round((successLogs / totalLogs) * 100)

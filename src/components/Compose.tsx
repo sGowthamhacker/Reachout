@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Send, 
   Save, 
@@ -45,6 +45,8 @@ interface ComposeProps {
     confirmText?: string;
     variant?: 'danger' | 'warning' | 'info';
   }) => void;
+  prefillEmails?: string[];
+  onClearPrefill?: () => void;
 }
 
 export default function Compose({ 
@@ -60,14 +62,35 @@ export default function Compose({
   onAddTag,
   onDeleteTag,
   onRenameTag,
-  showConfirm
+  showConfirm,
+  prefillEmails,
+  onClearPrefill
 }: ComposeProps) {
+  // Initial states from localStorage
+  const initFromStorage = <T,>(key: string, defaultVal: T): T => {
+    if (typeof window === 'undefined') return defaultVal;
+    try {
+      const item = localStorage.getItem(`composeState_${key}`);
+      return item ? JSON.parse(item) : defaultVal;
+    } catch {
+      return defaultVal;
+    }
+  };
+
   // Input fields
-  const [campaignName, setCampaignName] = useState('');
-  const [subject, setSubject] = useState('');
-  const [body, setBody] = useState('');
+  const [campaignName, setCampaignName] = useState(() => initFromStorage('campaignName', ''));
+  const [subject, setSubject] = useState(() => initFromStorage('subject', ''));
+  const [body, setBody] = useState(() => initFromStorage('body', ''));
   const [selectedTag, setSelectedTag] = useState<CampaignTag>(campaignTags[0] || '');
-  const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const [selectedTemplateId, setSelectedTemplateId] = useState(() => initFromStorage('selectedTemplateId', ''));
+
+  // Sync to local storage
+  useEffect(() => {
+    localStorage.setItem('composeState_campaignName', JSON.stringify(campaignName));
+    localStorage.setItem('composeState_subject', JSON.stringify(subject));
+    localStorage.setItem('composeState_body', JSON.stringify(body));
+    localStorage.setItem('composeState_selectedTemplateId', JSON.stringify(selectedTemplateId));
+  }, [campaignName, subject, body, selectedTemplateId]);
 
   // Sync selectedTag when the tag list changes externally (like a reset or wipe)
   useEffect(() => {
@@ -79,6 +102,21 @@ export default function Compose({
       setSelectedTag('');
     }
   }, [campaignTags]);
+
+  useEffect(() => {
+    if (prefillEmails && prefillEmails.length > 0) {
+      setRecipients(prev => {
+        const next = [...prev];
+        prefillEmails.forEach(email => {
+          if (!next.includes(email)) {
+            next.push(email);
+          }
+        });
+        return next;
+      });
+      onClearPrefill?.();
+    }
+  }, [prefillEmails, onClearPrefill]);
 
   const [isHumanizing, setIsHumanizing] = useState(false);
   const [showManageTags, setShowManageTags] = useState(false);
@@ -166,8 +204,12 @@ export default function Compose({
   
   // Recipient input state
   const [recipientInput, setRecipientInput] = useState('');
-  const [recipients, setRecipients] = useState<string[]>([]);
+  const [recipients, setRecipients] = useState<string[]>(() => initFromStorage('recipients', []));
   const [recipientError, setRecipientError] = useState('');
+
+  useEffect(() => {
+    localStorage.setItem('composeState_recipients', JSON.stringify(recipients));
+  }, [recipients]);
 
   // Draft saved state feedback
   const [isDraftSaving, setIsDraftSaving] = useState(false);
@@ -179,6 +221,7 @@ export default function Compose({
   const [simulationLogs, setSimulationLogs] = useState<SendLog[]>([]);
   const [simulationCampaignId, setSimulationCampaignId] = useState('');
   const [simulationFinished, setSimulationFinished] = useState(false);
+  const isProcessingRef = useRef<number | null>(null);
 
   // Template loader implementation
   const handleTemplateChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -262,7 +305,7 @@ export default function Compose({
   const handleSaveDraft = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!campaignName.trim()) {
-      alert('Please provide a Campaign Name before saving draft.');
+      addToast('Please provide a Campaign Name before saving draft.', 'error');
       return;
     }
 
@@ -295,19 +338,20 @@ export default function Compose({
     e.preventDefault();
     
     if (!campaignName.trim()) {
-      alert('Please specify a Campaign Name.');
+      addToast('Please specify a Campaign Name.', 'error');
       return;
     }
     if (recipients.length === 0) {
+      addToast('Please add at least one recipient email before sending.', 'error');
       setRecipientError('Please add at least one recipient email.');
       return;
     }
     if (!subject.trim()) {
-      alert('Your email needs a Subject line.');
+      addToast('Your email needs a Subject line.', 'error');
       return;
     }
     if (!body.trim()) {
-      alert('The email body is empty.');
+      addToast('The email body is empty.', 'error');
       return;
     }
 
@@ -341,13 +385,22 @@ export default function Compose({
 
   // Run sending sequentially via Server
   useEffect(() => {
-    if (!isSendingActive || simulationFinished) return;
+    if (!isSendingActive || simulationFinished) {
+      isProcessingRef.current = null;
+      return;
+    }
 
     if (simulationIndex >= recipients.length) {
+      if (!simulationFinished) {
+        addToast('All campaign emails dispatched.', 'success');
+      }
       setSimulationFinished(true);
       onUpdateCampaignProgress(simulationCampaignId, recipients.length, 'completed');
       return;
     }
+
+    if (isProcessingRef.current === simulationIndex) return;
+    isProcessingRef.current = simulationIndex;
 
     const currentRecipient = recipients[simulationIndex];
     let isMounted = true;
@@ -536,9 +589,26 @@ export default function Compose({
             onSubmit={handleStartSend} 
             className="lg:col-span-2 bg-neutral-900 border border-neutral-800 p-8 rounded-xl space-y-6 hover:border-neutral-700 transition-colors"
           >
-            <div>
-              <h2 className="text-xl font-bold text-white">Create Outreach Sequence</h2>
-              <p className="text-sm text-neutral-400 mt-1">Configure headers, tag metrics, and trigger campaigns instantly.</p>
+            <div className="flex justify-between items-start">
+              <div>
+                <h2 className="text-xl font-bold text-white">Create Outreach Sequence</h2>
+                <p className="text-sm text-neutral-400 mt-1">Configure headers, tag metrics, and trigger campaigns instantly.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCampaignName('');
+                  setSubject('');
+                  setBody('');
+                  setRecipients([]);
+                  setSelectedTemplateId('');
+                  addToast('Form cleared.', 'success');
+                }}
+                className="text-xs text-neutral-500 hover:text-white transition-colors px-3 py-1.5 border border-neutral-700 hover:bg-neutral-800 rounded-lg flex items-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Clear Form
+              </button>
             </div>
 
             {/* Campaign Name */}

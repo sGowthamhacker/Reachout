@@ -504,7 +504,6 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
 
     // 2. Try EmailAwesome if MailboxLayer fails
     if (isError) {
-      console.log("Mailboxlayer failed, trying EmailAwesome...");
       try {
         data = await validateWithEmailAwesome(email);
         isError = false; // Reset error if this succeeds
@@ -517,11 +516,12 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
     }
     
     if (isError) {
+      const errData = data || {};
       console.error("All validation APIs failed. Data:", JSON.stringify(data));
       return res.json({ 
         status: "api_error", 
-        error: data.error?.type || data.error?.message || (typeof data.error === 'string' ? data.error : (data.message || "API_ERROR")), 
-        code: data.error?.code || data.code || "UNKNOWN",
+        error: errData.error?.type || errData.error?.message || (typeof errData.error === 'string' ? errData.error : (errData.message || (mbApiKey || eaApiKey ? "API_ERROR" : "API keys not configured"))), 
+        code: errData.error?.code || errData.code || "UNKNOWN",
         raw: data
       });
     }
@@ -534,6 +534,82 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
   } catch (error: any) {
     console.error("Error in validate-email-pro:", error);
     res.status(500).json({ status: "error", error: error.message });
+  }
+});
+
+app.post("/api/ai/chat", requireAuth, async (req, res) => {
+  const { messages } = req.body;
+  const apiKey = process.env.OPENROUTER_API_KEY;
+
+  if (!apiKey) {
+    return res.status(400).json({ status: "error", error: "OpenRouter API Key not configured." });
+  }
+
+  if (!messages || !Array.isArray(messages)) {
+    return res.status(400).json({ status: "error", error: "Messages array is required." });
+  }
+
+  // Prepend the system instructions so the assistant knows its persona
+  const formattedMessages = [
+    {
+      role: "system",
+      content: "You are an elite email marketing and outreach assistant. You help users craft high-converting email templates, suggest compelling subject lines, and optimize body text for clarity and engagement. Maintain a professional, concise, and helpful tone. Format your responses nicely using Markdown (bold text, sections, lists) and include constructive guidance."
+    },
+    ...messages
+  ];
+
+  const performChatPost = async (modelSlug: string) => {
+    return await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${apiKey}`,
+        "HTTP-Referer": process.env.APP_URL || "https://ai.studio",
+        "X-Title": "CampSec",
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: modelSlug,
+        messages: formattedMessages,
+        temperature: 0.7
+      })
+    });
+  };
+
+  try {
+    console.log("AI Chat: Requesting OpenRouter for primary model...");
+    let response = await performChatPost("meta-llama/llama-3.1-8b-instruct");
+
+    if (!response.ok) {
+      console.warn(`AI Chat: Primary model failed with status ${response.status}. Attempting free fallback...`);
+      await new Promise(r => setTimeout(r, 400));
+      response = await performChatPost("meta-llama/llama-3.1-8b-instruct:free");
+    }
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error("OpenRouter API error in chat (Final Attempt):", response.status, errorText);
+      let parsedError: any;
+      try {
+        parsedError = JSON.parse(errorText);
+      } catch (e) {
+        parsedError = { error: { message: errorText } };
+      }
+      
+      const message = parsedError?.error?.message || "AI provider timeout or error. Please retry in a few seconds.";
+      return res.status(response.status).json({ status: "error", error: message });
+    }
+
+    const data = await response.json();
+    if (data.choices && data.choices.length > 0) {
+      return res.json({ status: "ok", text: data.choices[0].message.content });
+    } else {
+      console.error("OpenRouter chat response data error:", data);
+      const errorMsg = data.error?.message || (typeof data.error === "string" ? data.error : JSON.stringify(data.error)) || "AI failed to process chat request.";
+      return res.status(400).json({ status: "error", error: errorMsg });
+    }
+  } catch (error: any) {
+    console.error("OpenRouter Chat Catch Error:", error);
+    return res.status(500).json({ status: "error", error: "Connection to AI service failed: " + error.message });
   }
 });
 

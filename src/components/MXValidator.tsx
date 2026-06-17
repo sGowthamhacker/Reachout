@@ -16,7 +16,9 @@ import {
   ClipboardList,
   Sparkles,
   Inbox,
-  X
+  X,
+  Edit3,
+  Trash2
 } from 'lucide-react';
 import { EmailTemplate, SMTPSettings, SendLog, Campaign, ValidationLog } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
@@ -29,6 +31,7 @@ interface MXValidatorProps {
   onAddValidationLogs?: (logs: ValidationLog[]) => void;
   addToast: (message: string, type: 'success' | 'error') => void;
   fetchWithAuth?: (url: string, options?: RequestInit) => Promise<Response>;
+  onForwardToCompose?: (emails: string[]) => void;
 }
 
 interface ValidationResult {
@@ -44,13 +47,32 @@ export default function MXValidator({
   onSaveCampaign,
   onAddValidationLogs,
   addToast,
-  fetchWithAuth = fetch
+  fetchWithAuth = fetch,
+  onForwardToCompose
 }: MXValidatorProps) {
-  const [rawEmails, setRawEmails] = useState('');
+  // Initial states from localStorage
+  const initFromStorage = <T,>(key: string, defaultVal: T): T => {
+    if (typeof window === 'undefined') return defaultVal;
+    try {
+      const item = localStorage.getItem(`mxState_${key}`);
+      return item ? JSON.parse(item) : defaultVal;
+    } catch {
+      return defaultVal;
+    }
+  };
+
+  const [rawEmails, setRawEmails] = useState(() => initFromStorage('rawEmails', ''));
   const [isValidating, setIsValidating] = useState(false);
   const [currentValidatingEmail, setCurrentValidatingEmail] = useState('');
-  const [results, setResults] = useState<ValidationResult[]>([]);
-  const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const [results, setResults] = useState<ValidationResult[]>(() => initFromStorage('results', []));
+  const [selectedTemplateId, setSelectedTemplateId] = useState(() => initFromStorage('selectedTemplateId', ''));
+  
+  // Sync to local storage
+  useEffect(() => {
+    localStorage.setItem('mxState_rawEmails', JSON.stringify(rawEmails));
+    localStorage.setItem('mxState_results', JSON.stringify(results));
+    localStorage.setItem('mxState_selectedTemplateId', JSON.stringify(selectedTemplateId));
+  }, [rawEmails, results, selectedTemplateId]);
   const [sendingState, setSendingState] = useState<'idle' | 'sending' | 'completed'>('idle');
   const [sentCount, setSentCount] = useState(0);
   const [logsList, setLogsList] = useState<SendLog[]>([]);
@@ -144,6 +166,8 @@ export default function MXValidator({
       }));
       onAddValidationLogs(logsToSave);
     }
+    
+    addToast('MX validation sequence completed!', 'success');
   };
 
   const validEmails = results.filter(r => r.isValid).map(r => r.email);
@@ -153,6 +177,7 @@ export default function MXValidator({
 
   // Dispatch campaign/outbound mail sequence instantly to SELECTED emails only!
   const handleBulkSend = async () => {
+    if (sendingState === 'sending') return; // Prevent double send
     const targets = selectedEmails.length > 0 ? selectedEmails : validEmails;
     if (targets.length === 0) {
       addToast('No selected valid emails to send to.', 'error');
@@ -163,6 +188,7 @@ export default function MXValidator({
       return;
     }
 
+    setConfirmSend(false);
     setSendingState('sending');
     setSentCount(0);
     setLogsList([]);
@@ -178,7 +204,7 @@ export default function MXValidator({
       templateId: selectedTemplateId,
       status: 'sending',
       recipients: targets,
-      tag: 'Lifecycle',
+      tag: '', // Empty string gets converted to null to prevent foreign key errors with non-existent tags
       openRate: 0,
       clickRate: 0,
       sentCount: 0,
@@ -260,14 +286,31 @@ export default function MXValidator({
       {/* Left Input Pane */}
       <div className="xl:col-span-2 flex flex-col gap-6">
         <div className="bg-[#111111] border border-neutral-800 p-6 rounded-2xl shadow-xl flex flex-col gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-red-500/10 rounded-lg text-red-500">
-              <ShieldCheck className="w-5 h-5" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-red-500/10 rounded-lg text-red-500">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-white font-medium text-lg">MX Mailserver Check</h3>
+                <p className="text-neutral-500 text-xs">Verify if domain name accepts emails natively</p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-white font-medium text-lg">MX Mailserver Check</h3>
-              <p className="text-neutral-500 text-xs">Verify if domain name accepts emails natively</p>
-            </div>
+            
+            <button
+              type="button"
+              onClick={() => {
+                setRawEmails('');
+                setResults([]);
+                setSelectedTemplateId('');
+                setSelectedEmails([]);
+                addToast('Validator form cleared.', 'success');
+              }}
+              className="text-xs text-neutral-500 hover:text-white transition-colors px-3 py-1.5 border border-neutral-700 hover:bg-neutral-800 rounded-lg flex items-center gap-1.5"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Clear Form
+            </button>
           </div>
 
           <div>
@@ -446,7 +489,7 @@ export default function MXValidator({
                         <div className="flex items-center gap-2.5 truncate">
                           {/* Animated checkbox layout using motion */}
                           <motion.div 
-                            animate={{ scale: isChecked ? [0.8, 1.1, 1] : 1 }}
+                            animate={{ scale: isChecked ? 1 : 0.95 }}
                             transition={{ type: "spring", stiffness: 500, damping: 15 }}
                             className={`w-4 h-4 rounded border flex items-center justify-center transition-all shrink-0 ${
                               isChecked ? 'bg-emerald-500 border-emerald-400 text-white' : 'border-neutral-700 bg-neutral-950'
@@ -584,34 +627,52 @@ export default function MXValidator({
               </div>
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => {
-                if (selectedEmails.length === 0) {
-                  addToast('Please select/check at least one active recipient email first.', 'error');
-                  return;
-                }
-                if (!selectedTemplateId) {
-                  addToast('Please select an email template first.', 'error');
-                  return;
-                }
-                setConfirmSend(true);
-              }}
-              disabled={selectedEmails.length === 0 || !selectedTemplateId || sendingState === 'sending'}
-              className="w-full h-11 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-medium rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-lg shadow-emerald-950/20"
-            >
-              {sendingState === 'sending' ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Sending ({sentCount} of {selectedEmails.length})</span>
-                </>
-              ) : (
-                <>
-                  <Send className="w-4 h-4" />
-                  <span>Launch sequence ({selectedEmails.length})</span>
-                </>
-              )}
-            </button>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedEmails.length === 0) {
+                    addToast('Please select/check at least one active recipient email first.', 'error');
+                    return;
+                  }
+                  if (!selectedTemplateId) {
+                    addToast('Please select an email template first.', 'error');
+                    return;
+                  }
+                  setConfirmSend(true);
+                }}
+                disabled={selectedEmails.length === 0 || !selectedTemplateId || sendingState === 'sending'}
+                className="w-full h-11 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-medium rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-lg shadow-emerald-950/20"
+              >
+                {sendingState === 'sending' ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Sending ({sentCount} of {selectedEmails.length})</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-4 h-4" />
+                    <span>Launch sequence ({selectedEmails.length})</span>
+                  </>
+                )}
+              </button>
+              
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedEmails.length === 0) {
+                    addToast('Please select at least one email to forward.', 'error');
+                    return;
+                  }
+                  onForwardToCompose?.(selectedEmails);
+                }}
+                disabled={selectedEmails.length === 0 || sendingState === 'sending'}
+                className="w-full h-11 bg-neutral-800 hover:bg-neutral-700 disabled:opacity-50 text-white font-medium rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors border border-neutral-700"
+              >
+                <Edit3 className="w-4 h-4" />
+                <span>Forward to Compose ({selectedEmails.length})</span>
+              </button>
+            </div>
           )}
         </div>
 

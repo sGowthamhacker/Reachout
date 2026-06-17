@@ -365,6 +365,7 @@ export default function SMTPConfig({
 
       if (data.status === 'ok' && data.isConnected) {
         setIsConnected(true);
+        if (addToast) addToast(`Connection to ${targetUser} established!`, 'success');
         
         // Sync app-wide state with the verified credentials so they're fully saved
         onSaveSMTPSettings(syncPayload);
@@ -374,6 +375,7 @@ export default function SMTPConfig({
         if (data.dbLogs) setDbLogs(data.dbLogs);
       } else {
         setIsConnected(false);
+        if (addToast) addToast(`SMTP Auth failed for ${targetUser}.`, 'error');
         setTestError(data.error || 'SMTP Authentication failed or custom connection block active.');
         if (data.dbProfiles) setDbProfiles(data.dbProfiles);
         if (data.dbLogs) setDbLogs(data.dbLogs);
@@ -395,6 +397,7 @@ export default function SMTPConfig({
     setHost(p.host);
     setPort(p.port);
     setAppPassword(p.appPassword || '');
+    if (addToast) addToast(`Profile ${p.gmailAddress} loaded to input fields.`, 'success');
   };
 
   // Delete a profile from the database
@@ -412,9 +415,13 @@ export default function SMTPConfig({
           if (data.status === 'ok') {
             setDbProfiles(data.profiles || []);
             setDbLogs(data.logs || []);
+            if (addToast) addToast('SMTP profile deleted successfully.', 'success');
+          } else {
+            if (addToast) addToast('Failed to delete profile.', 'error');
           }
         } catch (err) {
           console.error('Failed to delete profile:', err);
+          if (addToast) addToast('Failed to delete profile.', 'error');
         }
       }
     });

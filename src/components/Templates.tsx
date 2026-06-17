@@ -22,9 +22,18 @@ interface TemplatesProps {
   onSaveTemplate: (template: EmailTemplate) => void;
   onDeleteTemplate: (id: string, name: string) => void;
   onSeedTemplates: () => void;
+  addToast?: (message: string, type: 'success' | 'error' | 'info') => void;
+  fetchWithAuth: (url: string, options?: RequestInit) => Promise<Response>;
 }
 
-export default function Templates({ templates, onSaveTemplate, onDeleteTemplate, onSeedTemplates }: TemplatesProps) {
+export default function Templates({ 
+  templates, 
+  onSaveTemplate, 
+  onDeleteTemplate, 
+  onSeedTemplates,
+  addToast,
+  fetchWithAuth
+}: TemplatesProps) {
   const [editingTemplate, setEditingTemplate] = useState<EmailTemplate | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [showManageSets, setShowManageSets] = useState(false);
@@ -91,7 +100,8 @@ export default function Templates({ templates, onSaveTemplate, onDeleteTemplate,
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !subject.trim() || !body.trim()) {
-      alert('Please fill out all required fields.');
+      if (addToast) addToast('Please fill out all required fields.', 'error');
+      else alert('Please fill out all required fields.');
       return;
     }
 
@@ -342,7 +352,6 @@ export default function Templates({ templates, onSaveTemplate, onDeleteTemplate,
           </div>
         </>
       )}
-
     </div>
   );
 }
