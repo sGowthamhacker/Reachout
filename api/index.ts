@@ -30,8 +30,8 @@ app.use((req, res, next) => {
 const resolveMxAsync = promisify(dns.resolveMx);
 
 // Supabase client for backend use
-const supabaseUrl = 'https://ebejguxqhdtoinbvfkhv.supabase.co';
-const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImViZWpndXhxaGR0b2luYnZma2h2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE0Mzk1MzYsImV4cCI6MjA5NzAxNTUzNn0.8rFfwol3d8Xbh9SAph4KOALcTnei5evfZ-PLCqeLvg4';
+const supabaseUrl = process.env.SUPABASE_URL || 'https://ebejguxqhdtoinbvfkhv.supabase.co';
+const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImViZWpndXhxaGR0b2luYnZma2h2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE0Mzk1MzYsImV4cCI6MjA5NzAxNTUzNn0.8rFfwol3d8Xbh9SAph4KOALcTnei5evfZ-PLCqeLvg4';
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 const ALLOWED_EMAILS = (process.env.ALLOWED_EMAIL || "bugtest999ktest2@gmail.com,ragow49@gmail.com")
@@ -899,6 +899,8 @@ app.post("/api/auth/request-token", async (req, res) => {
     // 4. Send the token via SMTP using the primary settings if available
     const { data: profiles } = await supabase.from("smtp_settings").select("*");
     const primary = profiles?.find((p: any) => p.id === "primary") || (profiles && profiles.length > 0 ? profiles[0] : null);
+
+    console.log(`Sending token ${token} to ${email}`);
 
     if (!primary || !primary.appPassword) {
       return res.status(500).json({ 
