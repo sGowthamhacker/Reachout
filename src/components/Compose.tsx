@@ -304,6 +304,7 @@ export default function Compose({
   // Save Draft Campaign to localStorage
   const handleSaveDraft = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (isDraftSaving) return;
     if (!campaignName.trim()) {
       addToast('Please provide a Campaign Name before saving draft.', 'error');
       return;
@@ -336,6 +337,8 @@ export default function Compose({
   // Send Campaign Out / Trigger Sequential Simulation
   const handleStartSend = (e: React.FormEvent) => {
     e.preventDefault();
+    
+    if (isSendingActive) return;
     
     if (!campaignName.trim()) {
       addToast('Please specify a Campaign Name.', 'error');
@@ -828,7 +831,8 @@ export default function Compose({
               <button
                 type="submit"
                 id="send-campaign-btn"
-                className="w-full sm:w-auto flex justify-center items-center gap-2 py-2 px-6 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-medium shadow-sm transition-colors cursor-pointer"
+                disabled={isSendingActive || isDraftSaving}
+                className="w-full sm:w-auto flex justify-center items-center gap-2 py-2 px-6 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-red-600 text-white text-sm font-medium shadow-sm transition-all duration-200 cursor-pointer"
               >
                 <Send className="w-4 h-4 animate-pulse" />
                 <span>Launch Campaign</span>

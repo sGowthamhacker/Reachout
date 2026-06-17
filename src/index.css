@@ -420,6 +420,26 @@ th {
   color: #ffffff !important;
 }
 
+/* Ensure the AI Co-pilot Launcher button remains pristine white text and backdrop in light mode */
+#app-root-layout.theme-light #ai-co-pilot-launcher {
+  background-color: #dc2626 !important; /* solid red brand */
+  color: #ffffff !important;
+}
+
+#app-root-layout.theme-light #ai-co-pilot-launcher,
+#app-root-layout.theme-light #ai-co-pilot-launcher * {
+  color: #ffffff !important;
+}
+
+/* Ensure red avatar badges have proper solid red bg and white icons in light mode */
+#app-root-layout.theme-light #ai-co-pilot-panel [class*="bg-red-650"],
+#app-root-layout.theme-light #ai-co-pilot-panel .bg-red-650,
+#app-root-layout.theme-light #ai-co-pilot-panel .bg-red-650 *,
+#app-root-layout.theme-light #ai-co-pilot-panel .bg-red-650 svg {
+  background-color: #dc2626 !important; /* solid red brand */
+  color: #ffffff !important;
+}
+
 /* Scrollbar None Utility Class to hide scrollers completely */
 .scrollbar-none {
   -ms-overflow-style: none !important;  /* IE and Edge */

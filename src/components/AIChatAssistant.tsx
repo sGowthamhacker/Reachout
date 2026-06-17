@@ -87,6 +87,7 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
   const [trajectory, setTrajectory] = useState<{ startX: number; startY: number; endX: number; endY: number } | null>(null);
   const [hasNewBadge, setHasNewBadge] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const sendingRef = useRef(false);
 
   const isLight = theme === 'light';
 
@@ -114,20 +115,22 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
 
   const handleSend = async (customPrompt?: string) => {
     const promptToSend = customPrompt || input;
-    if (!promptToSend.trim() || isTyping) return;
+    if (!promptToSend.trim() || isTyping || sendingRef.current) return;
     
-    // Trigger paper airplane flight animation
-    setIsFlying(true);
-    setTimeout(() => setIsFlying(false), 1400);
-    
+    sendingRef.current = true;
     const userMessageText = promptToSend.trim();
     if (!customPrompt) {
       setInput('');
     }
     
     const userMsgId = 'msg-' + Date.now() + '-user';
-    const updatedMessages = [...messages, { id: userMsgId, role: 'user' as const, content: userMessageText }];
-    setMessages(updatedMessages);
+    let currentMessages: Message[] = [];
+    
+    setMessages(prev => {
+      currentMessages = [...prev, { id: userMsgId, role: 'user' as const, content: userMessageText }];
+      return currentMessages;
+    });
+    
     setIsTyping(true);
 
     try {
@@ -135,7 +138,7 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          messages: updatedMessages.map(m => ({
+          messages: currentMessages.map(m => ({
             role: m.role,
             content: m.content
           }))
@@ -156,6 +159,7 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
       setMessages(prev => [...prev, { id: assistantErrorId, role: 'assistant', content: 'Sorry, I encountered an error communicating with the server: ' + (e.message || e) }]);
     } finally {
       setIsTyping(false);
+      sendingRef.current = false;
     }
   };
 
@@ -482,28 +486,6 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
                     >
                       <PremiumPlaneIcon className="w-4 h-4 -rotate-12" />
                     </button>
-
-                    <AnimatePresence>
-                      {isFlying && (
-                        <motion.div
-                          key="flying-plane"
-                          initial={{ x: 0, y: 0, rotate: -12, scale: 1, opacity: 1 }}
-                          animate={{ 
-                            x: [0, -40, -120, -240, -340], 
-                            y: [0, -70, -200, -320, -420], 
-                            rotate: [-12, -28, -48, -65, -85],
-                            scale: [1, 1.3, 1.05, 0.65, 0],
-                            opacity: [1, 0.95, 0.8, 0.4, 0]
-                          }}
-                          exit={{ opacity: 0 }}
-                          transition={{ duration: 1.3, ease: [0.25, 1, 0.5, 1] }}
-                          className="absolute pointer-events-none z-50 text-red-500 animate-pulse"
-                          style={{ right: '16px', bottom: '12px' }}
-                        >
-                          <PremiumPlaneIcon className="w-4 h-4" colorMode="gradient" glow={true} />
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
                   </div>
                   <div className={`flex justify-between items-center mt-2 px-1 text-[10px] font-sans select-none ${
                     isLight ? 'text-slate-400' : 'text-neutral-500'
