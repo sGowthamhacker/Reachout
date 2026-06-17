@@ -431,6 +431,6 @@ th {
 
 @media (max-width: 768px) {
   html {
-    font-size: 12px;
+    font-size: 15px; /* Boosted base document text scale by 25% in mobile views for pristine premium readability */
   }
 }

@@ -13,6 +13,56 @@ interface AIChatAssistantProps {
   theme?: 'dark' | 'light';
 }
 
+function PremiumPlaneIcon({ className = "w-6 h-6", glow = false, colorMode = "currentColor" }: { className?: string; glow?: boolean; colorMode?: "currentColor" | "gradient" }) {
+  const strokeColor = colorMode === "gradient" ? "url(#premium-red-grad)" : "currentColor";
+  const fillColor = colorMode === "gradient" ? "url(#premium-red-grad)" : "currentColor";
+  return (
+    <svg 
+      viewBox="0 0 24 24" 
+      fill="none" 
+      stroke="currentColor" 
+      strokeWidth="1.5" 
+      strokeLinecap="round" 
+      strokeLinejoin="round" 
+      className={`${className} transition-colors duration-300`}
+    >
+      <defs>
+        <linearGradient id="premium-red-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#ef4444" />
+          <stop offset="100%" stopColor="#b91c1c" />
+        </linearGradient>
+        {glow && (
+          <filter id="neon-glow" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="3" result="blur" />
+            <feComposite in="SourceGraphic" in2="blur" operator="over" />
+          </filter>
+        )}
+      </defs>
+      <path 
+        d="M22 2L11 13" 
+        stroke={strokeColor} 
+        strokeWidth="1.75"
+        className="opacity-95"
+      />
+      <path 
+        d="M22 2L15 22L11 13L2 9L22 2Z" 
+        fill={fillColor} 
+        fillOpacity={colorMode === "gradient" ? 0.15 : 0.08}
+        stroke={strokeColor} 
+        strokeWidth="1.75"
+        style={glow ? { filter: 'url(#neon-glow)' } : undefined}
+      />
+      <path 
+        d="M11 13L15 15L22 2" 
+        stroke={strokeColor} 
+        strokeWidth="1"
+        strokeDasharray="1 1"
+        className="opacity-70"
+      />
+    </svg>
+  );
+}
+
 const PRESET_CHIPS = [
   { label: 'Catchy Subjects', prompt: 'Give me 5 catchy, high-open-rate subject lines for security disclosures or product announcements.' },
   { label: 'Follow-up Email', prompt: 'Draft a polite follow-up outreach email template to a system administrator who hasn\'t responded.' },
@@ -32,6 +82,9 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
   const [messages, setMessages] = useState<Message[]>([createInitialMessage()]);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
+  const [isFlying, setIsFlying] = useState(false);
+  const [isLaunching, setIsLaunching] = useState(false);
+  const [trajectory, setTrajectory] = useState<{ startX: number; startY: number; endX: number; endY: number } | null>(null);
   const [hasNewBadge, setHasNewBadge] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -62,6 +115,10 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
   const handleSend = async (customPrompt?: string) => {
     const promptToSend = customPrompt || input;
     if (!promptToSend.trim() || isTyping) return;
+    
+    // Trigger paper airplane flight animation
+    setIsFlying(true);
+    setTimeout(() => setIsFlying(false), 1400);
     
     const userMessageText = promptToSend.trim();
     if (!customPrompt) {
@@ -110,8 +167,40 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
   };
 
   const handleOpenChat = () => {
-    setIsOpen(true);
+    if (isLaunching) return;
+
+    const launcherEl = document.getElementById('ai-co-pilot-launcher');
+    const logoEl = document.getElementById('top-logo-container');
+
+    let sX = window.innerWidth - 48;
+    let sY = window.innerHeight - 48;
+    let eX = 48;
+    let eY = 32;
+
+    if (launcherEl) {
+      const rect = launcherEl.getBoundingClientRect();
+      sX = rect.left + rect.width / 2;
+      sY = rect.top + rect.height / 2;
+    }
+    if (logoEl) {
+      const rect = logoEl.getBoundingClientRect();
+      eX = rect.left + rect.width / 2;
+      eY = rect.top + rect.height / 2;
+    }
+
+    setTrajectory({ startX: sX, startY: sY, endX: eX, endY: eY });
+    setIsLaunching(true);
     setHasNewBadge(false);
+
+    setTimeout(() => {
+      const event = new CustomEvent('campsec-airplane-landed');
+      window.dispatchEvent(event);
+      setTimeout(() => {
+        setIsOpen(true);
+        setIsLaunching(false);
+        setTrajectory(null);
+      }, 50);
+    }, 1100);
   };
 
   const handleClearChat = () => {
@@ -126,24 +215,60 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
           <motion.button
             id="ai-co-pilot-launcher"
             initial={{ scale: 0, opacity: 0, rotate: -45 }}
-            animate={{ scale: 1, opacity: 1, rotate: 0 }}
-            exit={{ scale: 0, opacity: 0, rotate: 45 }}
-            transition={{ type: 'spring', stiffness: 220, damping: 18 }}
+            animate={isLaunching ? {
+              scale: [1, 1.05, 0.85, 0],
+              opacity: [1, 1, 0.8, 0],
+            } : { 
+              scale: 1, 
+              opacity: 1,
+              rotate: 0
+            }}
+            exit={{ 
+              scale: 0,
+              opacity: 0,
+            }}
+            transition={isLaunching ? {
+              duration: 1.0,
+              times: [0, 0.2, 0.6, 1],
+              ease: "easeInOut"
+            } : { 
+              type: 'spring', 
+              stiffness: 220, 
+              damping: 18 
+            }}
             onClick={handleOpenChat}
-            className={`fixed bottom-6 right-6 p-4 rounded-full shadow-2xl flex items-center justify-center z-50 transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 group ${
+            disabled={isLaunching}
+            className={`fixed bottom-6 right-6 p-4 rounded-full shadow-2xl flex items-center justify-center z-50 transition-all focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 group hover:scale-[1.06] active:scale-[0.95] ${
               isLight 
-                ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/20 focus:ring-offset-white' 
-                : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-950/40 focus:ring-offset-neutral-900'
+                ? 'bg-red-650 text-white shadow-red-600/20 focus:ring-offset-white' 
+                : 'bg-red-600 text-white shadow-black focus:ring-offset-neutral-900'
             }`}
-            title="AI Co-pilot Assistant"
+            title="CampSec AI Co-pilot"
           >
-            {hasNewBadge && (
-              <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-emerald-500"></span>
-              </span>
-            )}
-            <Sparkles className="w-6 h-6 group-hover:rotate-12 transition-transform duration-300" />
+            <motion.div
+              animate={isLaunching ? {
+                x: [0, -12, 35, 10, 180],
+                y: [0, 8, -45, -80, -240],
+                rotate: [-12, -5, -35, -15, -45],
+                scale: [1, 1.1, 1.15, 0.9, 0.1],
+                opacity: [1, 1, 1, 0.9, 0]
+              } : {
+                y: [0, -4, 0],
+                x: [0, 2, 0]
+              }}
+              transition={isLaunching ? {
+                duration: 1.0,
+                times: [0, 0.2, 0.5, 0.7, 1],
+                ease: "easeInOut"
+              } : { 
+                repeat: Infinity, 
+                duration: 3, 
+                ease: "easeInOut" 
+              }}
+              className="flex items-center justify-center"
+            >
+              <PremiumPlaneIcon className="w-6 h-6 -rotate-12 group-hover:translate-x-1.5 group-hover:-translate-y-1.5 group-hover:scale-110" />
+            </motion.div>
           </motion.button>
         )}
       </AnimatePresence>
@@ -171,20 +296,16 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
               isLight ? 'bg-slate-50 border-slate-200' : 'bg-neutral-900 border-neutral-800'
             }`}>
               <div className="flex items-center gap-3">
-                <div className={`p-2 rounded-xl border ${
-                  isLight 
-                    ? 'bg-emerald-50 text-emerald-600 border-emerald-200/60' 
-                    : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                }`}>
-                  <Bot className="w-5 h-5" />
+                <div className="w-9 h-9 rounded-xl bg-red-650 flex items-center justify-center text-white shadow-sm overflow-hidden relative border border-red-700/25">
+                  <PremiumPlaneIcon className="w-5 h-5 -rotate-12 text-white" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className={`font-semibold text-sm ${isLight ? 'text-slate-900' : 'text-white'}`}>Campa Sec 2.1</h3>
                     <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium font-sans border ${
                       isLight 
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
-                        : 'bg-emerald-950 text-emerald-400 border-emerald-800/50'
+                        ? 'bg-red-50 text-red-700 border-red-200' 
+                        : 'bg-red-950/40 text-red-450 border-red-900/40'
                     }`}>Active</span>
                   </div>
                   <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-neutral-400'}`}>Security Assistant</p>
@@ -197,8 +318,8 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
                     onClick={handleClearChat}
                     className={`transition-colors p-2 rounded-lg focus:outline-none ${
                       isLight 
-                        ? 'text-slate-400 hover:text-red-500 hover:bg-slate-200/60' 
-                        : 'text-neutral-400 hover:text-red-400 hover:bg-neutral-800'
+                        ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-200/60' 
+                        : 'text-neutral-400 hover:text-white hover:bg-neutral-800'
                     }`}
                     title="Clear conversation"
                   >
@@ -259,9 +380,9 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
                           <div className={`shrink-0 p-1.5 rounded-xl border ${
                             msg.role === 'user' 
                               ? (isLight ? 'bg-slate-100 text-slate-500 border-slate-200' : 'bg-neutral-800 text-neutral-400 border-neutral-700') 
-                              : (isLight ? 'bg-emerald-50 text-emerald-600 border-emerald-200' : 'bg-emerald-950/50 text-emerald-400 border-emerald-900/30')
+                              : 'bg-red-650 text-white border-red-700/25'
                           }`}>
-                            {msg.role === 'user' ? <User className="w-3.5 h-3.5" /> : <Bot className="w-3.5 h-3.5" />}
+                            {msg.role === 'user' ? <User className="w-3.5 h-3.5" /> : <PremiumPlaneIcon className="w-3.5 h-3.5 -rotate-12 text-white" />}
                           </div>
                           <div className={`p-3.5 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap ${
                             msg.role === 'user' 
@@ -277,22 +398,20 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
                       ))}
                     </AnimatePresence>
 
-                    {isTyping && (
+                     {isTyping && (
                       <motion.div 
                         initial={{ opacity: 0, y: 15 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0 }}
                         className="flex items-start gap-2.5 max-w-[85%]"
                       >
-                        <div className={`shrink-0 p-1.5 rounded-xl border ${
-                          isLight ? 'bg-emerald-50 text-emerald-600 border-emerald-200' : 'bg-emerald-950/50 text-emerald-400 border-emerald-950'
-                        }`}>
-                          <Bot className="w-3.5 h-3.5" />
+                        <div className="shrink-0 p-1.5 rounded-xl border bg-red-650 text-white border-red-700/25">
+                          <PremiumPlaneIcon className="w-3.5 h-3.5 -rotate-12 text-white" />
                         </div>
                         <div className={`p-4 rounded-2xl rounded-tl-none flex items-center gap-2 border shadow-sm ${
                           isLight ? 'bg-white text-slate-700 border-slate-200' : 'bg-neutral-900 text-neutral-400 border-neutral-800'
                         }`}>
-                          <Loader2 className="w-4 h-4 animate-spin text-emerald-500" />
+                          <Loader2 className="w-4 h-4 animate-spin text-red-500" />
                           <span className="text-xs font-sans font-medium">Generating email tactics...</span>
                         </div>
                       </motion.div>
@@ -320,8 +439,8 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
                             onClick={() => handleSend(chip.prompt)}
                             className={`text-left p-3.5 rounded-xl text-xs transition-colors focus:outline-none border ${
                               isLight 
-                                ? 'bg-white hover:bg-slate-100/50 border-slate-150 hover:border-slate-300 text-slate-650' 
-                                : 'bg-neutral-900 hover:bg-neutral-800/80 border-neutral-850 hover:border-neutral-700 text-neutral-300'
+                                ? 'bg-white hover:bg-slate-100/50 border-slate-200 hover:border-slate-300 text-slate-600' 
+                                : 'bg-neutral-900 hover:bg-neutral-800/80 border-neutral-800 hover:border-neutral-700 text-neutral-300'
                             }`}
                           >
                             <span className={`font-semibold block mb-1 ${isLight ? 'text-slate-800' : 'text-neutral-200'}`}>{chip.label}</span>
@@ -346,23 +465,45 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
                       placeholder="Type a query or prompt..."
                       className={`w-full border rounded-xl pl-4 pr-12 py-3.5 text-sm transition-colors resize-none h-[48px] max-h-[100px] scrollbar-none ${
                         isLight 
-                          ? 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:bg-white' 
-                          : 'bg-neutral-900 border-neutral-800 text-white placeholder-neutral-500 focus:border-emerald-500'
+                          ? 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400 focus:border-red-500 focus:bg-white' 
+                          : 'bg-neutral-900 border-neutral-800 text-white placeholder-neutral-500 focus:border-red-500'
                       }`}
                       rows={1}
                     />
                     <button
                       onClick={() => handleSend()}
                       disabled={!input.trim() || isTyping}
-                      className={`absolute right-2 p-2 transition-colors rounded-lg ${
+                      className={`absolute right-2 p-2 transition-colors rounded-lg flex items-center justify-center ${
                         isLight 
-                          ? 'text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 disabled:bg-transparent disabled:text-slate-300' 
-                          : 'text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:bg-transparent disabled:text-neutral-600'
+                          ? 'text-red-650 hover:bg-slate-100 disabled:bg-transparent disabled:text-slate-300' 
+                          : 'text-red-450 hover:bg-neutral-800 disabled:bg-transparent disabled:text-neutral-600'
                       }`}
                       title="Send message"
                     >
-                      <Send className="w-4 h-4" />
+                      <PremiumPlaneIcon className="w-4 h-4 -rotate-12" />
                     </button>
+
+                    <AnimatePresence>
+                      {isFlying && (
+                        <motion.div
+                          key="flying-plane"
+                          initial={{ x: 0, y: 0, rotate: -12, scale: 1, opacity: 1 }}
+                          animate={{ 
+                            x: [0, -40, -120, -240, -340], 
+                            y: [0, -70, -200, -320, -420], 
+                            rotate: [-12, -28, -48, -65, -85],
+                            scale: [1, 1.3, 1.05, 0.65, 0],
+                            opacity: [1, 0.95, 0.8, 0.4, 0]
+                          }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 1.3, ease: [0.25, 1, 0.5, 1] }}
+                          className="absolute pointer-events-none z-50 text-red-500 animate-pulse"
+                          style={{ right: '16px', bottom: '12px' }}
+                        >
+                          <PremiumPlaneIcon className="w-4 h-4" colorMode="gradient" glow={true} />
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
                   <div className={`flex justify-between items-center mt-2 px-1 text-[10px] font-sans select-none ${
                     isLight ? 'text-slate-400' : 'text-neutral-500'
@@ -375,6 +516,140 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
 
             </div>
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {trajectory && (
+          <>
+            {/* Primary/Lead Premium Airplane */}
+            <motion.div
+              key="trajectory-plane-lead"
+              initial={{ 
+                position: 'fixed',
+                left: 0,
+                top: 0,
+                x: trajectory.startX,
+                y: trajectory.startY,
+                rotate: -45,
+                scale: 1,
+                opacity: 0,
+                zIndex: 99999,
+                pointerEvents: 'none',
+              }}
+              animate={{
+                x: [
+                  trajectory.startX, 
+                  trajectory.startX - (trajectory.startX - trajectory.endX) * 0.35,
+                  trajectory.startX - (trajectory.startX - trajectory.endX) * 0.75,
+                  trajectory.endX - 10
+                ],
+                y: [
+                  trajectory.startY, 
+                  trajectory.startY - (trajectory.startY - trajectory.endY) * 0.55,
+                  trajectory.startY - (trajectory.startY - trajectory.endY) * 0.9,
+                  trajectory.endY - 10
+                ],
+                rotate: [-45, -75, -115, -45],
+                scale: [1, 1.45, 1.15, 0.6],
+                opacity: [0, 1, 1, 0.85, 0],
+              }}
+              transition={{
+                duration: 1.1,
+                times: [0, 0.3, 0.75, 1],
+                ease: [0.25, 1, 0.5, 1]
+              }}
+              className="text-red-500 saturate-150 drop-shadow-[0_0_20px_rgba(239,68,68,0.85)] flex items-center justify-center pointer-events-none animate-pulse"
+            >
+              <PremiumPlaneIcon className="w-8 h-8" glow={true} colorMode="gradient" />
+            </motion.div>
+
+            {/* Premium Ghost Trail 1 */}
+            <motion.div
+              key="trajectory-plane-trail-1"
+              initial={{ 
+                position: 'fixed',
+                left: 0,
+                top: 0,
+                x: trajectory.startX,
+                y: trajectory.startY,
+                rotate: -45,
+                scale: 0.8,
+                opacity: 0,
+                zIndex: 99998,
+                pointerEvents: 'none',
+              }}
+              animate={{
+                x: [
+                  trajectory.startX, 
+                  trajectory.startX - (trajectory.startX - trajectory.endX) * 0.35,
+                  trajectory.startX - (trajectory.startX - trajectory.endX) * 0.75,
+                  trajectory.endX - 10
+                ],
+                y: [
+                  trajectory.startY, 
+                  trajectory.startY - (trajectory.startY - trajectory.endY) * 0.55,
+                  trajectory.startY - (trajectory.startY - trajectory.endY) * 0.9,
+                  trajectory.endY - 10
+                ],
+                rotate: [-45, -75, -115, -45],
+                scale: [0.8, 1.25, 0.95, 0.5],
+                opacity: [0, 0.6, 0.6, 0.5, 0],
+              }}
+              transition={{
+                duration: 1.1,
+                delay: 0.06,
+                times: [0, 0.3, 0.75, 1],
+                ease: [0.25, 1, 0.5, 1]
+              }}
+              className="text-red-400 saturate-100 drop-shadow-[0_0_12px_rgba(239,68,68,0.5)] flex items-center justify-center pointer-events-none"
+            >
+              <PremiumPlaneIcon className="w-7 h-7" colorMode="gradient" />
+            </motion.div>
+
+            {/* Premium Ghost Trail 2 */}
+            <motion.div
+              key="trajectory-plane-trail-2"
+              initial={{ 
+                position: 'fixed',
+                left: 0,
+                top: 0,
+                x: trajectory.startX,
+                y: trajectory.startY,
+                rotate: -45,
+                scale: 0.6,
+                opacity: 0,
+                zIndex: 99997,
+                pointerEvents: 'none',
+              }}
+              animate={{
+                x: [
+                  trajectory.startX, 
+                  trajectory.startX - (trajectory.startX - trajectory.endX) * 0.35,
+                  trajectory.startX - (trajectory.startX - trajectory.endX) * 0.75,
+                  trajectory.endX - 10
+                ],
+                y: [
+                  trajectory.startY, 
+                  trajectory.startY - (trajectory.startY - trajectory.endY) * 0.55,
+                  trajectory.startY - (trajectory.startY - trajectory.endY) * 0.9,
+                  trajectory.endY - 10
+                ],
+                rotate: [-45, -75, -115, -45],
+                scale: [0.6, 1.05, 0.75, 0.4],
+                opacity: [0, 0.35, 0.35, 0.25, 0],
+              }}
+              transition={{
+                duration: 1.1,
+                delay: 0.12,
+                times: [0, 0.3, 0.75, 1],
+                ease: [0.25, 1, 0.5, 1]
+              }}
+              className="text-red-400 opacity-60 flex items-center justify-center pointer-events-none"
+            >
+              <PremiumPlaneIcon className="w-6 h-6" colorMode="gradient" />
+            </motion.div>
+          </>
         )}
       </AnimatePresence>
     </>

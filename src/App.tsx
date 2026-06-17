@@ -219,6 +219,18 @@ export default function App() {
   const [composePrefillEmails, setComposePrefillEmails] = useState<string[]>([]);
 
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [isLogoActive, setIsLogoActive] = useState(false);
+
+  useEffect(() => {
+    const handleLanded = () => {
+      setIsLogoActive(true);
+      setTimeout(() => setIsLogoActive(false), 1600);
+    };
+    window.addEventListener('campsec-airplane-landed', handleLanded);
+    return () => {
+      window.removeEventListener('campsec-airplane-landed', handleLanded);
+    };
+  }, []);
 
   const [confirmModal, setConfirmModal] = useState<{
     isOpen: boolean;
@@ -963,13 +975,17 @@ export default function App() {
     );
   }
 
-  const replyNotifications = notifications.filter(n => 
-    n.type === 'reply' && 
-    (
-      !n.recipientEmail || 
-      n.recipientEmail.toLowerCase() === smtpSettings.gmailAddress.toLowerCase()
-    )
-  );
+  const replyNotifications = notifications.filter(n => {
+    if (!n) return false;
+    const itemEmail = n.recipientEmail?.trim().toLowerCase();
+    const activeEmail = smtpSettings?.gmailAddress?.trim().toLowerCase();
+    
+    // If notification has a specified recipient, filter to active if configured
+    if (itemEmail && activeEmail) {
+      return itemEmail === activeEmail;
+    }
+    return true; // Show all general or preset notifications
+  });
 
   return (
     <div className={`flex flex-col bg-[#0a0a0a] h-[100dvh] overflow-hidden text-gray-300 antialiased font-sans ${theme === 'light' ? 'theme-light' : 'theme-dark'}`} id="app-root-layout">
@@ -977,7 +993,24 @@ export default function App() {
       <header className="h-16 shrink-0 bg-[#111111] border-b border-neutral-800 flex items-center justify-between px-4 sm:px-6 sticky top-0 z-50">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded bg-red-600 flex items-center justify-center text-white shadow-sm hover:scale-105 transition-transform duration-200 overflow-hidden relative">
+            <motion.div
+              id="top-logo-container"
+              animate={isLogoActive ? {
+                scale: [1, 1.45, 0.9, 1.15, 1],
+                rotate: [0, 20, -20, 380, 360],
+                boxShadow: [
+                  "0 0 0px rgba(220, 38, 38, 0)",
+                  "0 0 35px rgba(220, 38, 38, 0.95)",
+                  "0 0 15px rgba(220, 38, 38, 0.5)",
+                  "0 0 0px rgba(220, 38, 38, 0)"
+                ]
+              } : {}}
+              transition={isLogoActive ? {
+                duration: 1.3,
+                ease: "easeInOut"
+              } : {}}
+              className="w-8 h-8 rounded bg-red-600 flex items-center justify-center text-white shadow-sm hover:scale-105 transition-all duration-200 overflow-hidden relative"
+            >
               <motion.div
                 animate={{
                   x: [0, 10, -10, 0],
@@ -1008,9 +1041,18 @@ export default function App() {
                 }}
                 style={{ mixBlendMode: 'overlay' }}
               />
-            </div>
+            </motion.div>
             <div className="flex flex-col">
-              <span className="text-white font-black text-xl tracking-tighter uppercase font-title leading-tight">CampSec</span>
+              <motion.span 
+                animate={isLogoActive ? {
+                  scale: [1, 1.12, 0.96, 1.05, 1],
+                  color: ["#ffffff", "#ef4444", "#ffffff"]
+                } : {}}
+                transition={{ duration: 1.1, ease: "easeInOut" }}
+                className="text-white font-black text-xl tracking-tighter uppercase font-title leading-tight"
+              >
+                CampSec
+              </motion.span>
             </div>
           </div>
           <button 
@@ -1032,23 +1074,39 @@ export default function App() {
                 setIsNotificationsOpen(!isNotificationsOpen);
                 setIsProfileOpen(false);
               }} 
-              className="relative p-2 text-neutral-400 hover:text-white rounded-lg hover:bg-neutral-800 transition-all active:scale-95 flex items-center justify-center focus:outline-none"
+              className={`relative p-2 rounded-lg transition-all active:scale-95 flex items-center justify-center focus:outline-none ${
+                theme === 'light'
+                  ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                  : 'text-neutral-400 hover:text-white hover:bg-neutral-800'
+              }`}
               title="Notifications"
             >
               <Bell className="w-5 h-5" />
               {replyNotifications.filter(n => !n.isRead).length > 0 && (
-                <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-violet-500 rounded-full border-2 border-neutral-900 animate-pulse" />
+                <span className={`absolute top-1 right-1 w-2.5 h-2.5 bg-violet-500 rounded-full border-2 ${
+                  theme === 'light' ? 'border-white' : 'border-neutral-900'
+                } animate-pulse`} />
               )}
             </button>
 
             {isNotificationsOpen && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setIsNotificationsOpen(false)}></div>
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-neutral-900 border border-neutral-800 rounded-xl shadow-2xl py-2 z-50">
-                  <div className="px-4 py-3 border-b border-neutral-800 flex justify-between items-center">
+                <div className={`absolute right-0 mt-2 w-80 sm:w-96 border rounded-xl shadow-2xl py-2 z-50 ${
+                  theme === 'light'
+                    ? 'bg-white border-slate-200 text-slate-800 shadow-slate-200/50'
+                    : 'bg-neutral-900 border-neutral-800 text-neutral-200 shadow-black'
+                }`}>
+                  <div className={`px-4 py-3 border-b flex justify-between items-center ${
+                    theme === 'light' ? 'border-slate-100' : 'border-neutral-800'
+                  }`}>
                     <div>
-                      <h4 className="text-sm font-bold text-white uppercase tracking-wider">Notifications</h4>
-                      <p className="text-[10px] text-neutral-500 font-medium">
+                      <h4 className={`text-sm font-bold uppercase tracking-wider ${
+                        theme === 'light' ? 'text-slate-900' : 'text-white'
+                      }`}>Notifications</h4>
+                      <p className={`text-[10px] font-medium ${
+                        theme === 'light' ? 'text-slate-500' : 'text-neutral-500'
+                      }`}>
                         {replyNotifications.filter(n => !n.isRead).length} unread response{replyNotifications.filter(n => !n.isRead).length !== 1 ? 's' : ''}
                       </p>
                     </div>
@@ -1056,7 +1114,7 @@ export default function App() {
                       {replyNotifications.filter(n => !n.isRead).length > 0 && (
                         <button 
                           onClick={handleMarkAllNotificationsAsRead}
-                          className="text-[10px] text-violet-400 hover:text-violet-300 font-bold uppercase tracking-wider transition-colors"
+                          className="text-[10px] text-violet-500 hover:text-violet-600 font-bold uppercase tracking-wider transition-colors"
                         >
                           Mark all read
                         </button>
@@ -1064,7 +1122,7 @@ export default function App() {
                       {replyNotifications.length > 0 && (
                         <button 
                           onClick={handleClearNotifications}
-                          className="text-[10px] text-red-400 hover:text-red-300 font-bold uppercase tracking-wider transition-colors ml-1"
+                          className="text-[10px] text-red-500 hover:text-red-600 font-bold uppercase tracking-wider transition-colors ml-1"
                         >
                           Clear
                         </button>
@@ -1072,23 +1130,33 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="max-h-80 overflow-y-auto divide-y divide-neutral-800/50 custom-scrollbar">
+                  <div className={`max-h-80 overflow-y-auto custom-scrollbar divide-y ${
+                    theme === 'light' ? 'divide-slate-100' : 'divide-neutral-800/50'
+                  }`}>
                     {replyNotifications.length === 0 ? (
                       <div className="p-8 text-center text-neutral-500">
-                        <Bell className="w-8 h-8 text-neutral-700 mx-auto mb-2 opacity-55" />
-                        <p className="text-[10px] font-mono tracking-widest text-neutral-500">NO NEW REPLIES</p>
+                        <Bell className={`w-8 h-8 mx-auto mb-2 opacity-55 ${
+                          theme === 'light' ? 'text-slate-300' : 'text-neutral-700'
+                        }`} />
+                        <p className={`text-[10px] font-mono tracking-widest ${
+                          theme === 'light' ? 'text-slate-400' : 'text-neutral-500'
+                        }`}>NO NEW REPLIES</p>
                       </div>
                     ) : (
                       replyNotifications.map(notif => {
                         const IconComponent = MessageSquare;
-                        const iconColor = 'text-violet-400 bg-violet-500/10 border-violet-500/20';
+                        const iconColor = theme === 'light'
+                          ? 'text-violet-600 bg-violet-50 border-violet-100'
+                          : 'text-violet-400 bg-violet-500/10 border-violet-500/20';
 
                         return (
                           <div 
                             key={notif.id}
                             onClick={() => handleMarkNotificationAsRead(notif.id)}
-                            className={`p-3.5 hover:bg-neutral-800/40 transition-colors flex items-start gap-3 cursor-pointer relative ${
-                              !notif.isRead ? 'bg-violet-950/20' : ''
+                            className={`p-3.5 transition-colors flex items-start gap-3 cursor-pointer relative ${
+                              theme === 'light'
+                                ? `hover:bg-slate-50/80 ${!notif.isRead ? 'bg-violet-50/30' : ''}`
+                                : `hover:bg-neutral-800/40 ${!notif.isRead ? 'bg-violet-950/20' : ''}`
                             }`}
                           >
                             {!notif.isRead && (
@@ -1098,13 +1166,19 @@ export default function App() {
                               <IconComponent className="w-4 h-4" />
                             </div>
                             <div className="flex-1 min-w-0">
-                              <p className={`text-xs text-white ${!notif.isRead ? 'font-bold' : 'font-normal'}`}>
+                              <p className={`text-xs ${
+                                theme === 'light' ? 'text-slate-900' : 'text-white'
+                              } ${!notif.isRead ? 'font-bold' : 'font-normal'}`}>
                                 {notif.title}
                               </p>
-                              <p className="text-[11px] text-neutral-400 mt-0.5 line-clamp-2 leading-relaxed">
+                              <p className={`text-[11px] mt-0.5 line-clamp-2 leading-relaxed ${
+                                theme === 'light' ? 'text-slate-600' : 'text-neutral-400'
+                              }`}>
                                 {notif.message}
                               </p>
-                              <p className="text-[9px] text-neutral-500 font-mono mt-1">
+                              <p className={`text-[9px] font-mono mt-1 ${
+                                theme === 'light' ? 'text-slate-400' : 'text-neutral-500'
+                              }`}>
                                 {new Date(notif.timestamp).toLocaleTimeString([], { hour12: true })}
                               </p>
                             </div>
@@ -1130,11 +1204,15 @@ export default function App() {
                 <img 
                   src={smtpSettings.senderAvatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=150'} 
                   alt={smtpSettings.senderName || 'User Profile'}
-                  className="w-8 h-8 rounded-full border border-neutral-700 object-cover"
+                  className={`w-8 h-8 rounded-full object-cover border ${
+                    theme === 'light' ? 'border-slate-200' : 'border-neutral-700'
+                  }`}
                   referrerPolicy="no-referrer"
                 />
-                <span className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-[#111111] ${
-                  isConnected ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]' : 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.4)]'
+                <span className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 ${
+                  theme === 'light' ? 'border-white' : 'border-[#111111]'
+                } ${
+                  isConnected ? 'bg-emerald-500' : 'bg-red-500'
                 }`} />
               </div>
             </button>
@@ -1142,28 +1220,50 @@ export default function App() {
             {isProfileOpen && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setIsProfileOpen(false)}></div>
-                <div className="absolute right-0 mt-2 w-56 bg-neutral-900 border border-neutral-800 rounded-xl shadow-2xl py-2 z-50">
-                  <div className="px-4 py-3 border-b border-neutral-800 mb-2">
-                    <p className="text-sm font-medium text-white truncate">{smtpSettings.senderName || 'Not Configured'}</p>
-                    <p className="text-xs text-neutral-500 truncate mt-0.5">{smtpSettings.gmailAddress || 'No email'}</p>
+                <div className={`absolute right-0 mt-2 w-56 border rounded-xl shadow-2xl py-2 z-50 ${
+                  theme === 'light'
+                    ? 'bg-white border-slate-200 text-slate-800'
+                    : 'bg-neutral-900 border-neutral-800 text-neutral-200'
+                }`}>
+                  <div className={`px-4 py-3 border-b mb-2 ${
+                    theme === 'light' ? 'border-slate-200' : 'border-neutral-800'
+                  }`}>
+                    <p className={`text-sm font-medium truncate ${
+                      theme === 'light' ? 'text-slate-900 font-semibold' : 'text-white'
+                    }`}>{smtpSettings.senderName || 'Not Configured'}</p>
+                    <p className={`text-xs truncate mt-0.5 ${
+                      theme === 'light' ? 'text-slate-500' : 'text-neutral-500'
+                    }`}>{smtpSettings.gmailAddress || 'No email'}</p>
                   </div>
                   <button 
                     onClick={() => { setActiveTab('smtp'); setIsProfileOpen(false); setIsSidebarOpen(false); }}
-                    className="w-full text-left px-4 py-2.5 text-sm text-neutral-300 hover:text-white hover:bg-neutral-800 transition-colors flex items-center gap-2.5"
+                    className={`w-full text-left px-4 py-2.5 text-sm transition-colors flex items-center gap-2.5 ${
+                      theme === 'light'
+                        ? 'text-slate-700 hover:text-slate-900 hover:bg-slate-50'
+                        : 'text-neutral-300 hover:text-white hover:bg-neutral-800'
+                    }`}
                   >
                     <Settings className="w-4 h-4 text-neutral-400" />
                     SMTP Configuration
                   </button>
                   <button 
                     onClick={() => { setActiveTab('dashboard'); setIsProfileOpen(false); setIsSidebarOpen(false); }}
-                    className="w-full text-left px-4 py-2.5 text-sm text-neutral-300 hover:text-white hover:bg-neutral-800 transition-colors flex items-center gap-2.5"
+                    className={`w-full text-left px-4 py-2.5 text-sm transition-colors flex items-center gap-2.5 ${
+                      theme === 'light'
+                        ? 'text-slate-700 hover:text-slate-900 hover:bg-slate-50'
+                        : 'text-neutral-300 hover:text-white hover:bg-neutral-800'
+                    }`}
                   >
                     <LayoutDashboard className="w-4 h-4 text-neutral-400" />
                     Dashboard
                   </button>
                   <button 
                     onClick={handleLogout}
-                    className="w-full text-left px-4 py-2.5 text-sm text-red-400 hover:text-red-300 hover:bg-neutral-800 transition-colors flex items-center gap-2.5 border-t border-neutral-800 mt-1"
+                    className={`w-full text-left px-4 py-2.5 text-sm transition-colors flex items-center gap-2.5 border-t mt-1 ${
+                      theme === 'light'
+                        ? 'text-red-500 hover:text-red-600 hover:bg-slate-50 border-slate-100'
+                        : 'text-red-400 hover:text-red-300 hover:bg-neutral-800 border-neutral-800'
+                    }`}
                   >
                     <LogOut className="w-4 h-4" />
                     Terminate Session
