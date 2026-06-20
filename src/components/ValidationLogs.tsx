@@ -118,6 +118,11 @@ export default function ValidationLogs({ logs, sendLogs = [], onClearValidLogs, 
                           >
                             {log.email}
                           </span>
+                          {log.provider && (
+                            <span className="text-[9px] text-emerald-500/70 inline-block mt-0.5" title="Validation Provider">
+                              Via: {log.provider}
+                            </span>
+                          )}
                         </td>
                         <td className="p-3 text-right">
                           <span className="text-[10px] text-neutral-500 font-mono">
@@ -177,6 +182,11 @@ export default function ValidationLogs({ logs, sendLogs = [], onClearValidLogs, 
                           >
                             {log.email}
                           </span>
+                          {log.provider && (
+                            <span className="text-[9px] text-red-400/80 inline-block mt-0.5 truncate max-w-full" title="Validation Provider">
+                              Via: {log.provider}
+                            </span>
+                          )}
                         </td>
                         <td className="p-3 leading-none whitespace-nowrap overflow-hidden">
                           <span className="text-[10px] text-red-400 line-clamp-1 truncate block max-w-full" title={log.error || log.details}>

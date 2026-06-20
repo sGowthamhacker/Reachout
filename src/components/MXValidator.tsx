@@ -38,6 +38,7 @@ interface ValidationResult {
   email: string;
   isValid: boolean;
   reason?: string;
+  provider?: string;
 }
 
 export default function MXValidator({ 
@@ -114,6 +115,7 @@ export default function MXValidator({
     setCurrentValidatingEmail('');
     
     const currentRunResults: ValidationResult[] = [];
+    let providerToasted = false;
     
     for (const email of list) {
         try {
@@ -127,7 +129,18 @@ export default function MXValidator({
             
             let result: ValidationResult;
             if (res.ok && data.status === 'ok') {
-              result = { email, isValid: data.isValid, reason: data.isValid ? undefined : 'Domain unreachable or rejected' };
+              const provider = data.data?.provider;
+              const reason = data.data?.reason || (data.isValid ? undefined : 'Domain unreachable');
+              result = { email, isValid: data.isValid, reason, provider };
+              
+              if (provider && !providerToasted) {
+                if (data.data?.fallback) {
+                   addToast(`API limits reached. Processing via ${provider}...`, 'success');
+                } else {
+                   addToast(`Validation processed using ${provider}`, 'success');
+                }
+                providerToasted = true;
+              }
             } else if (res.ok && data.status === 'api_error') {
                const errorMessage = typeof data.error === 'object' ? (data.error.message || 'API Validation Error') : (data.error || 'API validation failure');
                result = { email, isValid: false, reason: `Error: ${errorMessage}` };
@@ -162,7 +175,8 @@ export default function MXValidator({
         isValid: r.isValid,
         timestamp: new Date().toISOString(),
         error: r.reason,
-        details: r.isValid ? 'Server verified' : (r.reason || 'Failed to verify')
+        details: r.isValid ? 'Server verified' : (r.reason || 'Failed to verify'),
+        provider: r.provider
       }));
       onAddValidationLogs(logsToSave);
     }
@@ -170,7 +184,8 @@ export default function MXValidator({
     addToast('MX validation sequence completed!', 'success');
   };
 
-  const validEmails = results.filter(r => r.isValid).map(r => r.email);
+  const validRecords = results.filter(r => r.isValid);
+  const validEmails = validRecords.map(r => r.email);
   const invalidEmails = results.filter(r => !r.isValid);
 
   const selectedTemplate = templates.find(t => t.id === selectedTemplateId);
@@ -405,10 +420,12 @@ export default function MXValidator({
                   <span className="text-zinc-600">[{new Date().toLocaleTimeString([], { hour12: true })}]</span>
                   <span className="text-zinc-400 truncate max-w-[120px]">{r.email}</span>
                   <span className="text-zinc-700">...</span>
-                  {r.isValid ? (
-                    <span className="text-emerald-500 font-bold">OK [DNS_MATCH]</span>
-                  ) : (
-                    <span className="text-red-500 font-bold">ERR [{r.reason?.toUpperCase().replace(/ /g, '_') || 'REJECT'}]</span>
+                  <span className="text-xs font-bold whitespace-nowrap" style={{ color: r.isValid ? '#10b981' : '#ef4444' }}>
+                     {r.isValid ? 'OK' : 'ERR'} 
+                     <span className="opacity-80 text-[9px] ml-1">[{r.provider?.toUpperCase().replace(/ /g, '_') || 'RESOLVER'}]</span>
+                  </span>
+                  {!r.isValid && r.reason && (
+                    <span className="text-[9px] text-red-500/70 truncate ml-1">- {r.reason}</span>
                   )}
                 </div>
               ))}
@@ -465,7 +482,8 @@ export default function MXValidator({
                 <div className="py-8 text-center text-zinc-600 text-xs">No active domains found.</div>
               ) : (
                 <div className="max-h-60 overflow-y-auto space-y-2 pr-1 custom-scrollbar">
-                  {validEmails.map((email, idx) => {
+                  {validRecords.map((record, idx) => {
+                    const email = record.email;
                     const isChecked = selectedEmails.includes(email);
                     return (
                       <motion.div 
@@ -510,8 +528,15 @@ export default function MXValidator({
                             )}
                           </motion.div>
                           <span className="truncate text-neutral-200">{email}</span>
+                          {record.provider && (
+                            <span className={`px-1.5 py-0.5 rounded text-[8.5px] border whitespace-nowrap bg-neutral-950 ${
+                              isChecked ? 'border-emerald-500/30 text-emerald-500/70' : 'border-neutral-800 text-neutral-600'
+                            }`}>
+                              [{record.provider}]
+                            </span>
+                          )}
                         </div>
-                        <span className={`text-[9.5px] uppercase px-1.5 py-0.5 rounded transition-colors font-sans font-bold ${
+                        <span className={`shrink-0 ml-2 text-[9.5px] uppercase px-1.5 py-0.5 rounded transition-colors font-sans font-bold ${
                           isChecked ? 'bg-emerald-500/20 text-emerald-400' : 'bg-neutral-800 text-neutral-500'
                         }`}>
                           {isChecked ? 'Active' : 'Skip'}
@@ -545,9 +570,16 @@ export default function MXValidator({
                 <div className="max-h-60 overflow-y-auto space-y-2 pr-1 custom-scrollbar">
                   {invalidEmails.map((record, idx) => (
                     <div key={idx} className="flex flex-col gap-1 py-2 px-3 bg-red-950/10 border border-red-900/10 rounded-lg text-red-300 font-mono text-xs">
-                      <div className="flex justify-between">
-                        <span className="truncate max-w-[70%]">{record.email}</span>
-                        <span className="text-[9px] uppercase text-red-400 bg-red-900/20 px-1 rounded">FAIL</span>
+                      <div className="flex justify-between items-center">
+                        <div className="flex gap-2 items-center truncate">
+                          <span className="truncate max-w-[70%]">{record.email}</span>
+                          {record.provider && (
+                            <span className="px-1.5 py-0.5 rounded text-[8.5px] border whitespace-nowrap bg-neutral-950 border-red-900/30 text-red-500/70">
+                              [{record.provider}]
+                            </span>
+                          )}
+                        </div>
+                        <span className="shrink-0 ml-2 text-[9.5px] uppercase text-red-400 bg-red-900/20 px-1 rounded">FAIL</span>
                       </div>
                       <span className="text-[10px] text-zinc-500">Reason: {record.reason || 'DNS timeout'}</span>
                     </div>

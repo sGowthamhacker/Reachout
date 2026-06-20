@@ -59,6 +59,7 @@ export interface ValidationLog {
   mxRecords?: string[];
   error?: string;
   details?: string;
+  provider?: string;
 }
 
 export interface AppNotification {

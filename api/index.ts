@@ -474,7 +474,8 @@ app.post("/api/validate-mx", requireAuth, async (req, res) => {
 app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
   const { email } = req.body;
   const mbApiKey = process.env.MAILBOXLAYER_API_KEY;
-  const eaApiKey = process.env.EMAIL_AWESOME_API_KEY;
+  const eaApiKey1 = process.env.EMAIL_AWESOME_API_KEY;
+  const eaApiKey2 = process.env.EMAIL_AWESOME_BACKUP_API_KEY;
 
   const validateWithMailboxLayer = async (email: string) => {
     if (!mbApiKey) throw new Error("Mailboxlayer API key not configured");
@@ -483,52 +484,163 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
     return data;
   };
 
-  const validateWithEmailAwesome = async (email: string) => {
-    if (!eaApiKey) throw new Error("EmailAwesome API key not configured");
-    const response = await fetch(`https://app.emailawesome.com/api/validate?email=${encodeURIComponent(email)}&key=${eaApiKey}`);
-    const data = await response.json();
-    return data;
+  const validateWithEmailAwesome = async (email: string, apiKeyToUse: string, isBackup: boolean) => {
+    // Create verification task via EmailAwesome Endpoint
+    const createRes = await fetch("https://api.emailawesome.com/api/validations/email_validation", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": apiKeyToUse
+      },
+      body: JSON.stringify({ email: email })
+    });
+    
+    if (!createRes.ok) {
+      throw new Error(`EmailAwesome verification initialization failed with status ${createRes.status}`);
+    }
+    
+    const initialData = await createRes.json();
+    const id = initialData.id;
+    if (!id) {
+       throw new Error("No validation ID returned from EmailAwesome");
+    }
+    
+    let currentData = initialData;
+    // We poll the status for up to 25 times (approx 37.5 seconds) with 1.5s interval.
+    // Most processes complete within 5-15s, but some can take 20s+.
+    const maxPolls = 25;
+    for (let attempt = 0; attempt < maxPolls; attempt++) {
+      const taskStatus = (currentData.status || "").toUpperCase();
+      if (taskStatus === "COMPLETE" || taskStatus === "COMPLETED" || (taskStatus && taskStatus !== "PENDING" && taskStatus !== "IN_PROGRESS")) {
+        break;
+      }
+      
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      
+      const getRes = await fetch(`https://api.emailawesome.com/api/validations/email_validation/${id}`, {
+        headers: {
+          "x-api-key": apiKeyToUse
+        }
+      });
+      if (getRes.ok) {
+        currentData = await getRes.json();
+      }
+    }
+    
+    const taskStatus = (currentData.status || "").toUpperCase();
+    const addressStatus = (currentData.email_address_status || "").toUpperCase();
+    
+    let formatValid = true;
+    let mxFound = true;
+    let smtpCheck = false;
+    let fallbackReason: string | undefined = undefined;
+
+    if (taskStatus === "COMPLETE" || taskStatus === "COMPLETED") {
+      if (addressStatus === "VALID") {
+        smtpCheck = true;
+        mxFound = true;
+      } else if (addressStatus === "INVALID") {
+        smtpCheck = false;
+        fallbackReason = "Email mailbox is invalid or undeliverable";
+      } else if (addressStatus === "UNKNOWN") {
+        smtpCheck = false;
+        fallbackReason = "Mailbox status is unknown or unverifiable";
+      } else {
+        smtpCheck = false;
+        fallbackReason = `Email validation status: ${addressStatus}`;
+      }
+    } else {
+      // Still pending / in progress
+      smtpCheck = false;
+      fallbackReason = "Verification still in progress or timed out. Please retry in a few seconds.";
+    }
+
+    return {
+      format_valid: formatValid,
+      mx_found: mxFound, 
+      smtp_check: smtpCheck,
+      provider: isBackup ? "EmailAwesome API (Backup)" : "EmailAwesome API",
+      raw_status: addressStatus || taskStatus,
+      reason: fallbackReason,
+      status: "ok"
+    };
   };
 
   try {
-    let data;
+    let data: any = {};
     let isError = false;
+    let provider = "Unknown";
 
     // 1. Try Mailboxlayer
     try {
       data = await validateWithMailboxLayer(email);
       isError = (data.hasOwnProperty('success') && data.success === false) || data.hasOwnProperty('error');
+      if (!isError) provider = "MailboxLayer API";
     } catch (e) {
       isError = true;
     }
 
-    // 2. Try EmailAwesome if MailboxLayer fails
+    // 2. Try EmailAwesome if MailboxLayer fails (with key rotation)
     if (isError) {
-      try {
-        data = await validateWithEmailAwesome(email);
-        isError = false; // Reset error if this succeeds
-        if (data.status !== "ok") {
-            isError = true;
-        }
-      } catch (e) {
+      const eaKeys = [
+        { key: eaApiKey1, name: "EmailAwesome API" },
+        { key: eaApiKey2, name: "EmailAwesome API (Backup)" }
+      ].filter(item => !!item.key);
+
+      if (eaKeys.length === 0) {
         isError = true;
+      } else {
+        isError = true; // start with error until one succeeds
+        for (const item of eaKeys) {
+          try {
+            data = await validateWithEmailAwesome(email, item.key!, item.name !== "EmailAwesome API");
+            if (data && data.status === "ok") {
+              isError = false;
+              provider = item.name;
+              break; // Success!
+            }
+          } catch (e: any) {
+            console.error(`EmailAwesome validation failed with key associated with ${item.name}:`, e.message);
+          }
+        }
       }
     }
     
     if (isError) {
-      const errData = data || {};
-      console.error("All validation APIs failed. Data:", JSON.stringify(data));
-      return res.json({ 
-        status: "api_error", 
-        error: errData.error?.type || errData.error?.message || (typeof errData.error === 'string' ? errData.error : (errData.message || (mbApiKey || eaApiKey ? "API_ERROR" : "API keys not configured"))), 
-        code: errData.error?.code || errData.code || "UNKNOWN",
-        raw: data
-      });
+      const emailTrimmed = email.trim();
+      const parts = emailTrimmed.split("@");
+      
+      if (parts.length === 2 && /^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(parts[1])) {
+        try {
+          const addresses = await resolveMxAsync(parts[1].trim());
+          const mxFound = addresses && addresses.length > 0;
+          return res.json({
+             status: "ok",
+             isValid: false, // We mark this as false because DNS alone cannot verify the exact mailbox
+             data: { format_valid: true, mx_found: mxFound, smtp_check: false, fallback: true, provider: "EmailAwesome API (Fallback)", reason: "API limits reached. Domain exists but inbox cannot be verified." }
+          });
+        } catch (mxError) {
+          return res.json({
+             status: "ok",
+             isValid: false,
+             data: { format_valid: true, mx_found: false, smtp_check: false, error: "DNS lookup failed", fallback: true, provider: "EmailAwesome API (Fallback)" }
+          });
+        }
+      } else {
+         return res.json({
+             status: "ok",
+             isValid: false,
+             data: { format_valid: false, mx_found: false, smtp_check: false, error: "Invalid format", fallback: true, provider: "EmailAwesome API (Fallback)" }
+         });
+      }
     }
 
     const isValid = data.format_valid && data.mx_found;
     const isSmtpValid = data.smtp_check !== false;
     const finalValid = isValid && isSmtpValid;
+    
+    // Attach provider to data output
+    data.provider = provider;
 
     res.json({ status: "ok", isValid: finalValid, data });
   } catch (error: any) {
