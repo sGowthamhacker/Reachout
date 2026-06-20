@@ -59,7 +59,6 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
     try {
       await onClearLogs();
       if (onRefreshLogs) await onRefreshLogs(); // Ensure state is synced after clearing
-      addToast('Logs cleared', 'success');
     } catch (e) {
       console.error('Error clearing:', e);
       addToast('Failed to clear logs', 'error');

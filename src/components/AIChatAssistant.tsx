@@ -11,6 +11,7 @@ interface Message {
 interface AIChatAssistantProps {
   fetchWithAuth: (url: string, options?: RequestInit) => Promise<Response>;
   theme?: 'dark' | 'light';
+  addToast?: (message: string, type: 'success' | 'error') => void;
 }
 
 function PremiumPlaneIcon({ className = "w-6 h-6", glow = false, colorMode = "currentColor" }: { className?: string; glow?: boolean; colorMode?: "currentColor" | "gradient" }) {
@@ -76,7 +77,7 @@ const createInitialMessage = (): Message => ({
   content: 'Hi! How can I help you with your email campaigns today?' 
 });
 
-export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AIChatAssistantProps) {
+export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToast }: AIChatAssistantProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
   const [messages, setMessages] = useState<Message[]>([createInitialMessage()]);
@@ -149,12 +150,16 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
       if (response.ok && data.status === 'ok') {
         setMessages(prev => [...prev, { id: assistantMsgId, role: 'assistant', content: data.text }]);
       } else {
-        setMessages(prev => [...prev, { id: assistantMsgId, role: 'assistant', content: data.error || 'Sorry, I encountered an error. Please verify the configuration or try again.' }]);
+        const errorMsg = data.error || 'Sorry, I encountered an error. Please verify the configuration or try again.';
+        setMessages(prev => [...prev, { id: assistantMsgId, role: 'assistant', content: errorMsg }]);
+        if (addToast) addToast(errorMsg, 'error');
       }
     } catch (e: any) {
       console.error('Chat error:', e);
       const assistantErrorId = 'msg-' + Date.now() + '-error';
-      setMessages(prev => [...prev, { id: assistantErrorId, role: 'assistant', content: 'Sorry, I encountered an error communicating with the server: ' + (e.message || e) }]);
+      const netErrorMsg = 'Sorry, I encountered an error communicating with the server: ' + (e.message || e);
+      setMessages(prev => [...prev, { id: assistantErrorId, role: 'assistant', content: netErrorMsg }]);
+      if (addToast) addToast('Network error during AI chat.', 'error');
     } finally {
       setIsTyping(false);
       sendingRef.current = false;
@@ -208,6 +213,7 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
   const handleClearChat = () => {
     setMessages([createInitialMessage()]);
     setInput('');
+    if (addToast) addToast('Chat history cleared.', 'success');
   };
 
   return (

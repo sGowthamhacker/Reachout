@@ -877,6 +877,7 @@ export default function App() {
       
       setLogs([]);
       saveToStorage('logs', []);
+      addToast('Send logs cleared.', 'success');
     } catch (e) {
       console.error('Clear logs failed:', e);
       addToast('Failed to clear logs from database: ' + (e as any).message, 'error');
@@ -1456,7 +1457,7 @@ export default function App() {
             <span className="text-center sm:text-left">© 2026 CampSec. All rights reserved.</span>
           </footer>
           <Toasts toasts={toasts} removeToast={removeToast} />
-          <AIChatAssistant fetchWithAuth={fetchWithAuth} theme={theme} />
+          <AIChatAssistant fetchWithAuth={fetchWithAuth} theme={theme} addToast={addToast} />
           <ConfirmationModal
             isOpen={confirmModal.isOpen}
             onClose={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
