@@ -588,15 +588,7 @@ app.post("/api/ai/chat", requireAuth, async (req, res) => {
     if (!response.ok) {
       const errorText = await response.text();
       console.error("OpenRouter API error in chat (Final Attempt):", response.status, errorText);
-      let parsedError: any;
-      try {
-        parsedError = JSON.parse(errorText);
-      } catch (e) {
-        parsedError = { error: { message: errorText } };
-      }
-      
-      const message = parsedError?.error?.message || "AI provider timeout or error. Please retry in a few seconds.";
-      return res.status(response.status).json({ status: "error", error: message });
+      return res.status(response.status).json({ status: "error", error: "AI provider timeout or error. Please retry in a few seconds." });
     }
 
     const data = await response.json();
@@ -604,12 +596,11 @@ app.post("/api/ai/chat", requireAuth, async (req, res) => {
       return res.json({ status: "ok", text: data.choices[0].message.content });
     } else {
       console.error("OpenRouter chat response data error:", data);
-      const errorMsg = data.error?.message || (typeof data.error === "string" ? data.error : JSON.stringify(data.error)) || "AI failed to process chat request.";
-      return res.status(400).json({ status: "error", error: errorMsg });
+      return res.status(400).json({ status: "error", error: "AI failed to process chat request." });
     }
   } catch (error: any) {
     console.error("OpenRouter Chat Catch Error:", error);
-    return res.status(500).json({ status: "error", error: "Connection to AI service failed: " + error.message });
+    return res.status(500).json({ status: "error", error: "Connection to AI service failed." });
   }
 });
 
@@ -665,15 +656,7 @@ app.post("/api/ai/humanize", requireAuth, async (req, res) => {
     if (!response.ok) {
       const errorText = await response.text();
       console.error("OpenRouter API error (Final Attempt):", response.status, errorText);
-      let parsedError: any;
-      try {
-        parsedError = JSON.parse(errorText);
-      } catch (e) {
-        parsedError = { error: { message: errorText } };
-      }
-      
-      const message = parsedError?.error?.message || "AI provider timeout or error. Please retry in a few seconds.";
-      return res.status(response.status).json({ status: "error", error: message });
+      return res.status(response.status).json({ status: "error", error: "AI provider timeout or error. Please retry in a few seconds." });
     }
 
     const data = await response.json();
@@ -681,12 +664,11 @@ app.post("/api/ai/humanize", requireAuth, async (req, res) => {
       res.json({ status: "ok", humanized: data.choices[0].message.content });
     } else {
       console.error("OpenRouter response data error:", data);
-      const errorMsg = data.error?.message || (typeof data.error === "string" ? data.error : JSON.stringify(data.error)) || "AI failed to process request.";
-      res.status(400).json({ status: "error", error: errorMsg });
+      res.status(400).json({ status: "error", error: "AI failed to process request." });
     }
   } catch (err: any) {
     console.error("OpenRouter fetch catch error:", err);
-    res.status(500).json({ status: "error", error: "Connection to AI service failed: " + err.message });
+    res.status(500).json({ status: "error", error: "Connection to AI service failed." });
   }
 });
 

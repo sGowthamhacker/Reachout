@@ -834,7 +834,7 @@ export default function SMTPConfig({
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-8 pt-2">
         
         {/* Outbound Profiles Saved in Database */}
-        <div className="xl:col-span-2 bg-neutral-900 border border-neutral-800 rounded-xl p-6 shadow-xl space-y-4">
+        <div className="xl:col-span-2 bg-neutral-900 border border-neutral-800 rounded-xl p-4 sm:p-6 shadow-xl w-full max-w-full overflow-hidden space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-neutral-800">
             <div className="flex items-center gap-2">
               <Database className="w-4.5 h-4.5 text-red-500" />
@@ -854,10 +854,11 @@ export default function SMTPConfig({
           ) : dbProfiles.length === 0 ? (
             <div className="text-center py-8 text-neutral-500 text-xs italic">No database entries detected yet. Set details above and click save.</div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-neutral-800/80 text-neutral-500 uppercase tracking-widest text-[9px] font-bold">
+            <div className="overflow-x-auto w-full">
+              <div className="inline-block min-w-full align-middle">
+                <table className="min-w-[600px] w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-neutral-800/80 text-neutral-500 uppercase tracking-widest text-[9px] font-bold">
                     <th className="py-3 px-2">Sender</th>
                     <th className="py-3 px-2">Account</th>
                     <th className="py-3 px-2">Last Handshake</th>
@@ -868,21 +869,21 @@ export default function SMTPConfig({
                 <tbody className="divide-y divide-neutral-800/50">
                   {dbProfiles.map((p) => (
                     <tr key={p.id} className="group hover:bg-neutral-800/30 transition-colors">
-                      <td className="py-3.5 px-2">
+                      <td className="py-3.5 px-2 max-w-[180px] sm:max-w-[250px]">
                         <div className="flex items-center gap-2.5">
                           <img 
                             src={p.senderAvatar || 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=80'} 
                             alt={p.senderName}
-                            className="w-7 h-7 rounded-full object-cover border border-neutral-800"
+                            className="w-7 h-7 rounded-full object-cover border border-neutral-800 shrink-0"
                             referrerPolicy="no-referrer"
                           />
-                          <div>
-                            <p className="font-semibold text-neutral-200">{p.senderName}</p>
-                            <p className="text-[10px] text-neutral-500 font-mono mt-0.5">{p.gmailAddress}</p>
+                          <div className="min-w-0 flex-1">
+                            <p className="font-semibold text-neutral-200 truncate">{p.senderName}</p>
+                            <p className="text-[10px] text-neutral-500 font-mono mt-0.5 truncate">{p.gmailAddress}</p>
                           </div>
                         </div>
                       </td>
-                      <td className="py-3.5 px-2 font-mono text-[10px] text-neutral-400">
+                      <td className="py-3.5 px-2 font-mono text-[10px] text-neutral-400 max-w-[120px] truncate">
                         {p.host}:{p.port}
                       </td>
                       <td className="py-3.5 px-2 text-neutral-400 text-[10px] font-mono whitespace-nowrap">
@@ -942,6 +943,7 @@ export default function SMTPConfig({
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </div>

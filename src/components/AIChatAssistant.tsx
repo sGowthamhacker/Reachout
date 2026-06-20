@@ -124,12 +124,10 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark' }: AICha
     }
     
     const userMsgId = 'msg-' + Date.now() + '-user';
-    let currentMessages: Message[] = [];
+    const newUserMsg: Message = { id: userMsgId, role: 'user' as const, content: userMessageText };
+    const currentMessages = [...messages, newUserMsg];
     
-    setMessages(prev => {
-      currentMessages = [...prev, { id: userMsgId, role: 'user' as const, content: userMessageText }];
-      return currentMessages;
-    });
+    setMessages(currentMessages);
     
     setIsTyping(true);
 

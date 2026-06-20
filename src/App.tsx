@@ -788,14 +788,17 @@ export default function App() {
     }
   };
 
-  const handleClearValidationLogs = async () => {
+  const handleClearValidationLogsFiltered = async (isValidLogs: boolean) => {
     try {
-      const { error } = await supabase.from('validation_logs').delete().neq('id', '_');
+      const { error } = await supabase.from('validation_logs').delete().eq('isValid', isValidLogs);
       if (error) throw error;
       
-      setValidationLogs([]);
-      saveToStorage('validationLogs', []);
-      addToast('Validation logs cleared.', 'success');
+      setValidationLogs(prev => {
+        const next = prev.filter(log => log.isValid !== isValidLogs);
+        saveToStorage('validationLogs', next);
+        return next;
+      });
+      addToast(`${isValidLogs ? 'Valid' : 'Invalid'} validation logs cleared.`, 'success');
     } catch (e) {
       console.error('Clear validation logs failed:', e);
       addToast('Failed to clear validation logs from database: ' + (e as any).message, 'error');
@@ -1414,7 +1417,9 @@ export default function App() {
                   <ValidationLogs 
                     logs={validationLogs} 
                     sendLogs={logs}
-                    onClearLogs={handleClearValidationLogs}
+                    onClearValidLogs={() => handleClearValidationLogsFiltered(true)}
+                    onClearInvalidLogs={() => handleClearValidationLogsFiltered(false)}
+                    onClearSendLogs={handleClearLogs}
                   />
                 )}
 

@@ -5,10 +5,12 @@ import { Trash2, CheckCircle2, XCircle, Clock, ShieldCheck, Send } from 'lucide-
 interface ValidationLogsProps {
   logs: ValidationLog[];
   sendLogs?: SendLog[];
-  onClearLogs: () => void;
+  onClearValidLogs: () => void;
+  onClearInvalidLogs: () => void;
+  onClearSendLogs: () => void;
 }
 
-export default function ValidationLogs({ logs, sendLogs = [], onClearLogs }: ValidationLogsProps) {
+export default function ValidationLogs({ logs, sendLogs = [], onClearValidLogs, onClearInvalidLogs, onClearSendLogs }: ValidationLogsProps) {
   const validLogs = logs.filter(log => log.isValid);
   const invalidLogs = logs.filter(log => !log.isValid);
 
@@ -25,15 +27,6 @@ export default function ValidationLogs({ logs, sendLogs = [], onClearLogs }: Val
             <h2 className="text-xl sm:text-2xl font-bold text-white">Validation Dashboard</h2>
             <p className="text-xs sm:text-sm text-neutral-400 mt-1">Real-time MX diagnostics and sending activity status.</p>
           </div>
-          {logs.length > 0 && (
-            <button
-              onClick={onClearLogs}
-              className="px-4 py-2 bg-neutral-900 border border-neutral-800 text-red-500 hover:text-white hover:bg-red-900/40 rounded-xl text-xs font-bold transition-all shadow-lg flex items-center gap-2 uppercase tracking-widest"
-            >
-              <Trash2 className="w-4 h-4" />
-              Clear Records
-            </button>
-          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
@@ -84,10 +77,22 @@ export default function ValidationLogs({ logs, sendLogs = [], onClearLogs }: Val
         
         {/* Valid Emails List */}
         <div className="flex flex-col min-h-[400px] max-w-full overflow-hidden">
-          <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2 uppercase tracking-widest">
-            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-            Verified Addresses
-          </h3>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2 uppercase tracking-widest">
+              <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+              Verified Addresses
+            </h3>
+            {validLogs.length > 0 && (
+              <button
+                onClick={onClearValidLogs}
+                className="text-xs text-red-500 hover:text-red-400 font-bold uppercase tracking-widest transition-colors flex items-center gap-1.5"
+                title="Clear Verified"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Clear
+              </button>
+            )}
+          </div>
           <div className="bg-[#111111] border border-neutral-800 rounded-2xl shadow-2xl flex-1 flex flex-col overflow-hidden max-w-full">
             {validLogs.length === 0 ? (
               <div className="flex-1 flex flex-col items-center justify-center p-8 text-neutral-500">
@@ -130,10 +135,22 @@ export default function ValidationLogs({ logs, sendLogs = [], onClearLogs }: Val
 
         {/* Invalid Emails List */}
         <div className="flex flex-col min-h-[400px] max-w-full overflow-hidden">
-          <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2 uppercase tracking-widest">
-            <XCircle className="w-4 h-4 text-red-500" />
-            Failed Addresses
-          </h3>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2 uppercase tracking-widest">
+              <XCircle className="w-4 h-4 text-red-500" />
+              Failed Addresses
+            </h3>
+            {invalidLogs.length > 0 && (
+              <button
+                onClick={onClearInvalidLogs}
+                className="text-xs text-red-500 hover:text-red-400 font-bold uppercase tracking-widest transition-colors flex items-center gap-1.5"
+                title="Clear Failed"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Clear
+              </button>
+            )}
+          </div>
           <div className="bg-[#111111] border border-neutral-800 rounded-2xl shadow-2xl flex-1 flex flex-col overflow-hidden max-w-full">
             {invalidLogs.length === 0 ? (
               <div className="flex-1 flex flex-col items-center justify-center p-8 text-neutral-500">
@@ -182,10 +199,22 @@ export default function ValidationLogs({ logs, sendLogs = [], onClearLogs }: Val
 
         {/* Sent Emails List */}
         <div className="flex flex-col min-h-[400px] max-w-full overflow-hidden">
-          <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2 uppercase tracking-widest">
-            <Send className="w-4 h-4 text-violet-500" />
-            Sent Requests
-          </h3>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2 uppercase tracking-widest">
+              <Send className="w-4 h-4 text-violet-500" />
+              Sent Requests
+            </h3>
+            {sendLogs && sendLogs.length > 0 && (
+              <button
+                onClick={onClearSendLogs}
+                className="text-xs text-red-500 hover:text-red-400 font-bold uppercase tracking-widest transition-colors flex items-center gap-1.5"
+                title="Clear Sent"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Clear
+              </button>
+            )}
+          </div>
           <div className="bg-[#111111] border border-neutral-800 rounded-2xl shadow-2xl flex-1 flex flex-col overflow-hidden max-w-full">
             {sendLogs?.length === 0 ? (
               <div className="flex-1 flex flex-col items-center justify-center p-8 text-neutral-500">
