@@ -474,8 +474,8 @@ app.post("/api/validate-mx", requireAuth, async (req, res) => {
 app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
   const { email } = req.body;
   const mbApiKey = process.env.MAILBOXLAYER_API_KEY;
-  const eaApiKey1 = process.env.EMAIL_AWESOME_API_KEY;
-  const eaApiKey2 = process.env.EMAIL_AWESOME_BACKUP_API_KEY;
+  const eaApiKey1 = process.env.EMAIL_AWESOME_API_KEY || "GoxruisemOgT9honkbkLpjuzzh4CpT5DSa8W4190";
+  const eaApiKey2 = process.env.EMAIL_AWESOME_BACKUP_API_KEY || "jwDU3msYxG6HJGlVeP1Tq5P6biZ3kAq19733ZnwC";
 
   const validateWithMailboxLayer = async (email: string) => {
     if (!mbApiKey) throw new Error("Mailboxlayer API key not configured");
@@ -582,10 +582,22 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
 
     // 2. Try EmailAwesome if MailboxLayer fails (with key rotation)
     if (isError) {
-      const eaKeys = [
+      const eaKeysRaw = [
         { key: eaApiKey1, name: "EmailAwesome API" },
-        { key: eaApiKey2, name: "EmailAwesome API (Backup)" }
+        { key: eaApiKey2, name: "EmailAwesome API (Backup)" },
+        { key: "GoxruisemOgT9honkbkLpjuzzh4CpT5DSa8W4190", name: "EmailAwesome API (Primary Fallback)" },
+        { key: "jwDU3msYxG6HJGlVeP1Tq5P6biZ3kAq19733ZnwC", name: "EmailAwesome API (Secondary Fallback)" }
       ].filter(item => !!item.key);
+
+      // Deduplicate keys
+      const eaKeys: typeof eaKeysRaw = [];
+      const seenKeys = new Set<string>();
+      for (const item of eaKeysRaw) {
+        if (!seenKeys.has(item.key)) {
+          seenKeys.add(item.key);
+          eaKeys.push(item);
+        }
+      }
 
       if (eaKeys.length === 0) {
         isError = true;
