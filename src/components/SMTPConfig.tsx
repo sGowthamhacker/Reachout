@@ -92,6 +92,7 @@ interface SMTPConfigProps {
     confirmText?: string;
     variant?: 'danger' | 'warning' | 'info';
   }) => void;
+  userRole?: 'admin' | 'user';
 }
 
 interface DBProfile {
@@ -125,7 +126,8 @@ export default function SMTPConfig({
   setIsConnected,
   addToast,
   fetchWithAuth = fetch,
-  showConfirm
+  showConfirm,
+  userRole = 'admin'
 }: SMTPConfigProps) {
   // Field values
   const [gmailAddress, setGmailAddress] = useState(smtpSettings.gmailAddress);
@@ -831,7 +833,8 @@ export default function SMTPConfig({
       </div>
 
       {/* SECTION: DATABASE SAVED SMTP CONFIGS - Shows exactly what the user has done conceptually */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-8 pt-2">
+      {userRole === 'admin' && (
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-8 pt-2">
         
         {/* Outbound Profiles Saved in Database */}
         <div className="xl:col-span-2 bg-neutral-900 border border-neutral-800 rounded-xl p-4 sm:p-6 shadow-xl w-full max-w-full overflow-hidden space-y-4">
@@ -1052,6 +1055,7 @@ export default function SMTPConfig({
         </div>
 
       </div>
+      )}
 
     </div>
   );

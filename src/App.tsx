@@ -18,8 +18,11 @@ import MXValidator from './components/MXValidator';
 import Messages from './components/Messages';
 import Toasts, { Toast } from './components/Toasts';
 import Login from './components/Login';
+import SettingsControl from './components/SettingsControl';
+import SetupGuide from './components/SetupGuide';
 import { ConfirmationModal } from './components/ConfirmationModal';
 import AIChatAssistant from './components/AIChatAssistant';
+import SleekLoader from './components/SleekLoader';
 
 import { SMTPSettings, EmailTemplate, Campaign, SendLog, ValidationLog, AppNotification } from './types';
 
@@ -37,18 +40,36 @@ import {
   LogOut,
   Loader2,
   Bell,
-  MessageSquare
+  MessageSquare,
+  ShieldCheck,
+  Lock
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 export default function App() {
   // Authentication state
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(() => {
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const [minimumLoadingDone, setMinimumLoadingDone] = useState<boolean>(false);
+  const [userRole, setUserRole] = useState<'admin' | 'user'>(() => {
     if (typeof window !== 'undefined') {
-      return localStorage.getItem('isAuthenticated') === 'true' ? true : null;
+      return (localStorage.getItem('userRole') as 'admin' | 'user') || 'user';
     }
-    return null;
+    return 'user';
   });
+  const [userEmail, setUserEmail] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('userEmail') || '';
+    }
+    return '';
+  });
+
+  // Minimum 2-second splash screen duration for smooth loading feel and to prevent stale UI flashes
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setMinimumLoadingDone(true);
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     const checkSession = async () => {
@@ -58,14 +79,22 @@ export default function App() {
         
         if (data.authenticated) {
           setIsAuthenticated(true);
+          setUserRole(data.role || 'user');
+          setUserEmail(data.email || '');
           localStorage.setItem('isAuthenticated', 'true');
+          localStorage.setItem('userRole', data.role || 'user');
+          localStorage.setItem('userEmail', data.email || '');
         } else {
           setIsAuthenticated(false);
           localStorage.removeItem('isAuthenticated');
+          localStorage.removeItem('userRole');
+          localStorage.removeItem('userEmail');
         }
       } catch (err) {
         setIsAuthenticated(false);
         localStorage.removeItem('isAuthenticated');
+        localStorage.removeItem('userRole');
+        localStorage.removeItem('userEmail');
       }
     };
     checkSession();
@@ -77,6 +106,8 @@ export default function App() {
     } finally {
       setIsAuthenticated(false);
       localStorage.removeItem('isAuthenticated');
+      localStorage.removeItem('userRole');
+      localStorage.removeItem('userEmail');
       addToast('Session terminated.', 'success');
     }
   };
@@ -87,6 +118,8 @@ export default function App() {
       if (res.status === 401) {
         setIsAuthenticated(false);
         localStorage.removeItem('isAuthenticated');
+        localStorage.removeItem('userRole');
+        localStorage.removeItem('userEmail');
         throw new Error('Session expired');
       }
       return res;
@@ -120,7 +153,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.replace('#', '');
-      const validTabs = ['dashboard', 'compose', 'campaigns', 'templates', 'logs', 'validation-logs', 'smtp', 'mx-valid', 'messages'];
+      const validTabs = ['dashboard', 'compose', 'campaigns', 'templates', 'logs', 'validation-logs', 'smtp', 'mx-valid', 'messages', 'login-control', 'setup-guide'];
       return (hash && validTabs.includes(hash)) ? hash : 'dashboard';
     }
     return 'dashboard';
@@ -130,7 +163,7 @@ export default function App() {
   useEffect(() => {
     const handlePopState = () => {
       const hash = window.location.hash.replace('#', '');
-      const validTabs = ['dashboard', 'compose', 'campaigns', 'templates', 'logs', 'validation-logs', 'smtp', 'mx-valid', 'messages'];
+      const validTabs = ['dashboard', 'compose', 'campaigns', 'templates', 'logs', 'validation-logs', 'smtp', 'mx-valid', 'messages', 'login-control', 'setup-guide'];
       if (hash && validTabs.includes(hash)) {
         setActiveTab(hash);
       } else if (!hash && activeTab !== 'dashboard') {
@@ -332,80 +365,57 @@ export default function App() {
   };
 
   // SMTP connection status indicators
-  const [isConnected, setIsConnected] = useState<boolean>(true);
+  const [isConnected, setIsConnected] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState(true);
+
+  const getStorageKey = (key: string) => {
+    if (userRole === 'user' && userEmail) {
+      return `user_${userEmail}_${key}`;
+    }
+    return key;
+  };
+
+  const saveToStorage = (key: string, data: any) => {
+    localStorage.setItem(getStorageKey(key), JSON.stringify(data));
+  };
 
   // Fetch initial data from Supabase and hydrate from localStorage
   useEffect(() => {
     if (isAuthenticated !== true) return;
+    if (userRole === 'user' && !userEmail) return;
 
     async function loadData() {
       setIsLoading(true);
       try {
-        // 1. Initially try to hydrate from localStorage for instant-load
-        const savedTemplates = localStorage.getItem('templates');
+        // 1. Initially try to hydrate from localStorage for instant-load using prefixed keys
+        const savedTemplates = localStorage.getItem(getStorageKey('templates'));
         if (savedTemplates) setTemplates(JSON.parse(savedTemplates));
 
-        const savedCampaigns = localStorage.getItem('campaigns');
+        const savedCampaigns = localStorage.getItem(getStorageKey('campaigns'));
         if (savedCampaigns) setCampaigns(JSON.parse(savedCampaigns));
 
-        const savedLogs = localStorage.getItem('logs');
+        const savedLogs = localStorage.getItem(getStorageKey('logs'));
         if (savedLogs) setLogs(JSON.parse(savedLogs));
 
-        const savedValidationLogs = localStorage.getItem('validationLogs');
+        const savedValidationLogs = localStorage.getItem(getStorageKey('validationLogs'));
         if (savedValidationLogs) setValidationLogs(JSON.parse(savedValidationLogs));
 
-        // Load active SMTP configuration directly from Supabase (shared cloud DB) first
+        // Load active SMTP configuration from backend API
         try {
-          // Clear any outdated/cached localStorage keys containing stale mock profiles first
-          const cachedSmtp = localStorage.getItem('smtpSettings');
-          if (cachedSmtp && (cachedSmtp.includes('ragow') || cachedSmtp.includes('clfu'))) {
-            localStorage.removeItem('smtpSettings');
-          }
-
-          // 1. Fetch from Supabase smtp_settings table
-          const { data: dbSmtp, error: dbSmtpError } = await supabase
-            .from('smtp_settings')
-            .select('*')
-            .eq('id', 'primary')
-            .maybeSingle();
-
-          if (dbSmtp && !dbSmtpError) {
-            const enrichedProfile = {
-              id: dbSmtp.id || 'primary',
-              gmailAddress: dbSmtp.gmailAddress || '',
-              appPassword: dbSmtp.appPassword || '',
-              senderName: dbSmtp.senderName || 'Admin',
-              senderAvatar: dbSmtp.senderAvatar || '',
-              host: dbSmtp.host || 'smtp.gmail.com',
-              port: Number(dbSmtp.port) || 587
-            };
-            setSmtpSettings(enrichedProfile);
-            saveToStorage('smtpSettings', enrichedProfile);
-
-            // Sync with local Express database server API so the backend nodemailer transporter can also reference it
-            try {
-              await fetch('/api/smtp-config', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(enrichedProfile),
-              });
-            } catch (syncErr) {
-              console.warn("Backend cache sync deferred:", syncErr);
-            }
+          const res = await fetchWithAuth('/api/smtp-config');
+          const data = await res.json();
+          if (data.status === 'ok' && data.profiles && data.profiles.length > 0) {
+            const primaryProfil = data.profiles.find((p: any) => p.id === 'primary') || data.profiles[0];
+            setSmtpSettings(primaryProfil);
+            saveToStorage('smtpSettings', primaryProfil);
+            setIsConnected(primaryProfil.isVerified || false);
           } else {
-            // 2. Gratefully fallback to Local Express server File database
-            const res = await fetchWithAuth('/api/smtp-config');
-            const data = await res.json();
-            if (data.status === 'ok' && data.profiles && data.profiles.length > 0) {
-              const primaryProfil = data.profiles.find((p: any) => p.id === 'primary') || data.profiles[0];
-              setSmtpSettings(primaryProfil);
-              saveToStorage('smtpSettings', primaryProfil);
-            } else {
-              // 3. Last fallback: Try localStorage or default placeholder
-              const savedSmtp = localStorage.getItem('smtpSettings');
+            if (userRole === 'admin') {
+              const savedSmtp = localStorage.getItem(getStorageKey('smtpSettings'));
               if (savedSmtp) {
-                setSmtpSettings(JSON.parse(savedSmtp));
+                const parsed = JSON.parse(savedSmtp);
+                setSmtpSettings(parsed);
+                setIsConnected(parsed.isVerified || false);
               } else {
                 setSmtpSettings({ 
                   id: 'primary', 
@@ -416,24 +426,60 @@ export default function App() {
                   host: 'smtp.gmail.com', 
                   port: 587 
                 });
+                setIsConnected(false);
+              }
+            } else {
+              const savedSmtp = localStorage.getItem(getStorageKey('smtpSettings'));
+              if (savedSmtp) {
+                const parsed = JSON.parse(savedSmtp);
+                setSmtpSettings(parsed);
+                setIsConnected(parsed.isVerified || false);
+              } else {
+                setSmtpSettings({
+                  id: userEmail || '',
+                  gmailAddress: userEmail || '',
+                  appPassword: '',
+                  senderName: '',
+                  senderAvatar: '',
+                  host: 'smtp.gmail.com',
+                  port: 587
+                });
+                setIsConnected(false);
+                setActiveTab('smtp');
+                addToast('Please configure your SMTP settings to begin.', 'success');
               }
             }
           }
         } catch (err) {
           console.error("Failed to load active SMTP config:", err);
-          const savedSmtp = localStorage.getItem('smtpSettings');
+          const savedSmtp = localStorage.getItem(getStorageKey('smtpSettings'));
           if (savedSmtp) {
             try {
               const parsed = JSON.parse(savedSmtp);
               if (parsed.gmailAddress?.includes('ragow')) {
-                localStorage.removeItem('smtpSettings');
+                localStorage.removeItem(getStorageKey('smtpSettings'));
               } else {
                 setSmtpSettings(parsed);
+                setIsConnected(parsed.isVerified || false);
               }
             } catch {
-              localStorage.removeItem('smtpSettings');
+              localStorage.removeItem(getStorageKey('smtpSettings'));
             }
           }
+        }
+
+        // If the logged-in user is a normal user (non-admin), we keep their data strictly isolated and 100% fresh in localStorage
+        if (userRole === 'user') {
+          const localTemplates = localStorage.getItem(getStorageKey('templates'));
+          if (!localTemplates) {
+            const { DEFAULT_SECURITY_TEMPLATES } = await import('./data/securityTemplates');
+            setTemplates(DEFAULT_SECURITY_TEMPLATES);
+            saveToStorage('templates', DEFAULT_SECURITY_TEMPLATES);
+          } else {
+            setTemplates(JSON.parse(localTemplates));
+          }
+          setIsLoading(false);
+          return;
         }
         
         // 2. Fetch from Supabase as source of truth
@@ -522,78 +568,83 @@ export default function App() {
     }
     loadData();
 
-    // Set up real-time subscriptions
-    const logsSubscription = supabase.channel('public:logs')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'logs' }, async () => {
-        const { data: logsData } = await supabase.from('logs').select('*');
-        if (logsData) {
-          setLogs(logsData);
-          saveToStorage('logs', logsData);
-        }
-      })
-      .subscribe();
+    let logsSubscription: any = null;
+    let campaignsSubscription: any = null;
+    let templatesSubscription: any = null;
+    let validationLogsSubscription: any = null;
+    let notificationsSubscription: any = null;
 
-    const campaignsSubscription = supabase.channel('public:campaigns')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'campaigns' }, async () => {
-        const { data: campaignsData } = await supabase.from('campaigns').select('*');
-        if (campaignsData) {
-          setCampaigns(campaignsData);
-          saveToStorage('campaigns', campaignsData);
-        }
-      })
-      .subscribe();
+    if (userRole !== 'user') {
+      // Set up real-time subscriptions
+      logsSubscription = supabase.channel('public:logs')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'logs' }, async () => {
+          const { data: logsData } = await supabase.from('logs').select('*');
+          if (logsData) {
+            setLogs(logsData);
+            saveToStorage('logs', logsData);
+          }
+        })
+        .subscribe();
 
-    const templatesSubscription = supabase.channel('public:templates')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'templates' }, async () => {
-        const { data: templatesData } = await supabase.from('templates').select('*');
-        if (templatesData) {
-          setTemplates(templatesData);
-          saveToStorage('templates', templatesData);
-        }
-      })
-      .subscribe();
+      campaignsSubscription = supabase.channel('public:campaigns')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'campaigns' }, async () => {
+          const { data: campaignsData } = await supabase.from('campaigns').select('*');
+          if (campaignsData) {
+            setCampaigns(campaignsData);
+            saveToStorage('campaigns', campaignsData);
+          }
+        })
+        .subscribe();
 
-    const validationLogsSubscription = supabase.channel('public:validation_logs')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'validation_logs' }, async () => {
-        const { data: valLogsData } = await supabase.from('validation_logs').select('*');
-        if (valLogsData) {
-          setValidationLogs(valLogsData);
-          saveToStorage('validationLogs', valLogsData);
-        }
-      })
-      .subscribe();
+      templatesSubscription = supabase.channel('public:templates')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'templates' }, async () => {
+          const { data: templatesData } = await supabase.from('templates').select('*');
+          if (templatesData) {
+            setTemplates(templatesData);
+            saveToStorage('templates', templatesData);
+          }
+        })
+        .subscribe();
 
-    const notificationsSubscription = supabase.channel('public:notifications')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, async () => {
-        const { data: notificationsData } = await supabase.from('notifications').select('*').order('timestamp', { ascending: false });
-        if (notificationsData) {
-          setNotifications(notificationsData.map((n: any) => ({
-            id: n.id,
-            title: n.title,
-            message: n.message,
-            type: n.type,
-            isRead: n.isRead,
-            recipientEmail: n.recipientEmail,
-            timestamp: n.timestamp
-          })));
-          saveToStorage('notifications', notificationsData);
-        }
-      })
-      .subscribe();
+      validationLogsSubscription = supabase.channel('public:validation_logs')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'validation_logs' }, async () => {
+          const { data: valLogsData } = await supabase.from('validation_logs').select('*');
+          if (valLogsData) {
+            setValidationLogs(valLogsData);
+            saveToStorage('validationLogs', valLogsData);
+          }
+        })
+        .subscribe();
+
+      notificationsSubscription = supabase.channel('public:notifications')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, async () => {
+          const { data: notificationsData } = await supabase.from('notifications').select('*').order('timestamp', { ascending: false });
+          if (notificationsData) {
+            setNotifications(notificationsData.map((n: any) => ({
+              id: n.id,
+              title: n.title,
+              message: n.message,
+              type: n.type,
+              isRead: n.isRead,
+              recipientEmail: n.recipientEmail,
+              timestamp: n.timestamp
+            })));
+            saveToStorage('notifications', notificationsData);
+          }
+        })
+        .subscribe();
+    }
 
     return () => {
-      supabase.removeChannel(logsSubscription);
-      supabase.removeChannel(campaignsSubscription);
-      supabase.removeChannel(templatesSubscription);
-      supabase.removeChannel(validationLogsSubscription);
-      supabase.removeChannel(notificationsSubscription);
+      if (userRole !== 'user') {
+        if (logsSubscription) supabase.removeChannel(logsSubscription);
+        if (campaignsSubscription) supabase.removeChannel(campaignsSubscription);
+        if (templatesSubscription) supabase.removeChannel(templatesSubscription);
+        if (validationLogsSubscription) supabase.removeChannel(validationLogsSubscription);
+        if (notificationsSubscription) supabase.removeChannel(notificationsSubscription);
+      }
     };
-  }, [isAuthenticated]);
-
-  // Sync helpers to update both localStorage and Supabase
-  const saveToStorage = (key: string, data: any) => {
-    localStorage.setItem(key, JSON.stringify(data));
-  };
+  }, [isAuthenticated, userRole, userEmail]);
 
   const addToast = (message: string, type: 'success' | 'error') => {
     const isDuplicate = toasts.some(t => t.message === message);
@@ -620,12 +671,6 @@ export default function App() {
   const handleSaveSMTPSettings = async (payload: SMTPSettings) => {
     setSmtpSettings(payload);
     saveToStorage('smtpSettings', payload);
-    try {
-      await supabase.from('smtp_settings').upsert({ id: 'primary', ...payload });
-    } catch (e) {
-      console.log('Save SMTP Settings failed:', e);
-      addToast('Failed to save SMTP settings', 'error');
-    }
   };
 
   const handleSaveTemplate = async (payload: EmailTemplate) => {
@@ -641,6 +686,10 @@ export default function App() {
       saveToStorage('templates', next);
       return next;
     });
+    if (userRole === 'user') {
+      addToast('Template saved', 'success');
+      return;
+    }
     try {
       await supabase.from('templates').upsert(payload);
       addToast('Template saved', 'success');
@@ -661,6 +710,10 @@ export default function App() {
           saveToStorage('templates', next);
           return next;
         });
+        if (userRole === 'user') {
+          addToast('Template deleted', 'success');
+          return;
+        }
         try {
           const { error } = await supabase.from('templates').delete().eq('id', id);
           if (error) throw error;
@@ -683,6 +736,11 @@ export default function App() {
         saveToStorage('templates', next);
         return next;
       });
+
+      if (userRole === 'user') {
+        addToast('5 Security & VDP templates successfully imported / updated!', 'success');
+        return;
+      }
 
       const { error } = await supabase.from('templates').upsert(DEFAULT_SECURITY_TEMPLATES);
       if (error) throw error;
@@ -712,6 +770,10 @@ export default function App() {
       saveToStorage('campaigns', next);
       return next;
     });
+    if (userRole === 'user') {
+      addToast('Campaign saved', 'success');
+      return;
+    }
     try {
       const { error } = await supabase.from('campaigns').upsert(sanitizedPayload);
       if (error) throw error;
@@ -733,6 +795,10 @@ export default function App() {
           saveToStorage('campaigns', next);
           return next;
         });
+        if (userRole === 'user') {
+          addToast('Campaign deleted', 'success');
+          return;
+        }
         try {
           const { error } = await supabase.from('campaigns').delete().eq('id', id);
           if (error) throw error;
@@ -746,6 +812,15 @@ export default function App() {
   };
 
   const handleDeleteCampaignsByTag = async (tag: string) => {
+    if (userRole === 'user') {
+      setCampaigns(prev => {
+        const next = prev.filter(c => c.tag !== tag);
+        saveToStorage('campaigns', next);
+        return next;
+      });
+      addToast(`All records in '${tag}' set have been purged.`, 'success');
+      return;
+    }
     try {
       const { error } = await supabase.from('campaigns').delete().eq('tag', tag);
       if (error) throw error;
@@ -768,6 +843,7 @@ export default function App() {
       saveToStorage('logs', next);
       return next;
     });
+    if (userRole === 'user') return;
     try {
       await supabase.from('logs').insert(payloadLogs);
     } catch (e) {
@@ -781,6 +857,7 @@ export default function App() {
       saveToStorage('validationLogs', next);
       return next;
     });
+    if (userRole === 'user') return;
     try {
       await supabase.from('validation_logs').insert(newLogs);
     } catch (e) {
@@ -789,6 +866,15 @@ export default function App() {
   };
 
   const handleClearValidationLogsFiltered = async (isValidLogs: boolean) => {
+    if (userRole === 'user') {
+      setValidationLogs(prev => {
+        const next = prev.filter(log => log.isValid !== isValidLogs);
+        saveToStorage('validationLogs', next);
+        return next;
+      });
+      addToast(`${isValidLogs ? 'Valid' : 'Invalid'} validation logs cleared.`, 'success');
+      return;
+    }
     try {
       const { error } = await supabase.from('validation_logs').delete().eq('isValid', isValidLogs);
       if (error) throw error;
@@ -806,6 +892,10 @@ export default function App() {
   };
 
   const handleMarkNotificationAsRead = async (id: string) => {
+    if (userRole === 'user') {
+      setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
+      return;
+    }
     try {
       const { error } = await supabase.from('notifications').update({ isRead: true }).eq('id', id);
       if (error) throw error;
@@ -817,6 +907,11 @@ export default function App() {
   };
 
   const handleMarkAllNotificationsAsRead = async () => {
+    if (userRole === 'user') {
+      setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+      addToast('All notifications marked as read', 'success');
+      return;
+    }
     try {
       const { error } = await supabase.from('notifications').update({ isRead: true }).eq('isRead', false);
       if (error) throw error;
@@ -829,6 +924,12 @@ export default function App() {
   };
 
   const handleClearNotifications = async () => {
+    if (userRole === 'user') {
+      setNotifications([]);
+      saveToStorage('notifications', []);
+      addToast('Notifications cleared', 'success');
+      return;
+    }
     try {
       const { error } = await supabase.from('notifications').delete().neq('id', '_');
       if (error) throw error;
@@ -853,6 +954,11 @@ export default function App() {
       recipientEmail: smtpSettings.gmailAddress,
       timestamp: new Date().toISOString()
     };
+    if (userRole === 'user') {
+      setNotifications(prev => [newNotif, ...prev]);
+      saveToStorage('notifications', [newNotif, ...notifications]);
+      return;
+    }
     try {
       await supabase.from('notifications').insert({
         id: newNotif.id,
@@ -870,6 +976,12 @@ export default function App() {
   };
 
   const handleClearLogs = async () => {
+    if (userRole === 'user') {
+      setLogs([]);
+      saveToStorage('logs', []);
+      addToast('Send logs cleared.', 'success');
+      return;
+    }
     try {
       // Clear logs from database in a single transaction with condition to satisfy Supabase's safe deletion rules
       const { error } = await supabase.from('logs').delete().neq('id', '_');
@@ -885,6 +997,7 @@ export default function App() {
   };
 
   const handleRefreshLogs = async () => {
+    if (userRole === 'user') return;
     try {
         const { data: logsData } = await supabase.from('logs').select('*');
         if (logsData) {
@@ -919,17 +1032,21 @@ export default function App() {
         clickRate: finalClick
       };
 
-      // Perform Supabase update asynchronously based on the local value
-      (async () => {
-        try {
-          const { error } = await supabase.from('campaigns').update(updatedCampaign).eq('id', campId);
-          if (error) console.log('Update campaign progress failed:', error);
-        } catch (err) {
-          console.log('Update campaign progress failed:', err);
-        }
-      })();
+      if (userRole !== 'user') {
+        // Perform Supabase update asynchronously based on the local value
+        (async () => {
+          try {
+            const { error } = await supabase.from('campaigns').update(updatedCampaign).eq('id', campId);
+            if (error) console.log('Update campaign progress failed:', error);
+          } catch (err) {
+            console.log('Update campaign progress failed:', err);
+          }
+        })();
+      }
 
-      return prev.map(c => c.id === campId ? updatedCampaign : c);
+      const nextCampaigns = prev.map(c => c.id === campId ? updatedCampaign : c);
+      saveToStorage('campaigns', nextCampaigns);
+      return nextCampaigns;
     });
   };
 
@@ -952,6 +1069,8 @@ export default function App() {
         return { title: 'Validation Logs', subtitle: 'History of your email server validations' };
       case 'smtp':
         return { title: 'Email Accounts', subtitle: 'Configure sending accounts and server settings' };
+      case 'login-control':
+        return { title: 'Settings', subtitle: 'Manage your security, sessions, and preferences' };
       default:
         return { title: 'CampSec Workspace', subtitle: 'Manage your email campaigns' };
     }
@@ -959,20 +1078,30 @@ export default function App() {
 
   const header = renderHeaderDetails();
 
-  if (isAuthenticated === null) {
-    return (
-      <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-red-600 animate-spin" />
-      </div>
-    );
+  // Show beautiful loading screen if:
+  // - Session is still checking (isAuthenticated is null) OR
+  // - We are authenticated but the data loading is still in progress OR
+  // - Minimum 2s animation duration hasn't finished yet
+  const shouldShowLoader = 
+    isAuthenticated === null || 
+    !minimumLoadingDone || 
+    (isAuthenticated === true && isLoading === true);
+
+  if (shouldShowLoader) {
+    return <SleekLoader theme={theme} />;
   }
 
   if (!isAuthenticated) {
     return (
       <>
-        <Login onLogin={() => {
+        <Login onLogin={(role, email) => {
           setIsAuthenticated(true);
-          addToast('Authentication Handshake Verified. Welcome back, Admin.', 'success');
+          setUserRole(role as 'admin' | 'user');
+          setUserEmail(email || '');
+          localStorage.setItem('isAuthenticated', 'true');
+          localStorage.setItem('userRole', role);
+          localStorage.setItem('userEmail', email || '');
+          addToast(`Authentication Handshake Verified. Welcome back, ${role === 'admin' ? 'Admin' : 'User'}.`, 'success');
         }} />
         <Toasts toasts={toasts} removeToast={removeToast} />
       </>
@@ -1251,6 +1380,17 @@ export default function App() {
                     SMTP Configuration
                   </button>
                   <button 
+                    onClick={() => { setActiveTab('login-control'); setIsProfileOpen(false); setIsSidebarOpen(false); }}
+                    className={`w-full text-left px-4 py-2.5 text-sm transition-colors flex items-center gap-2.5 ${
+                      theme === 'light'
+                        ? 'text-slate-700 hover:text-slate-900 hover:bg-slate-50'
+                        : 'text-neutral-300 hover:text-white hover:bg-neutral-800'
+                    }`}
+                  >
+                    <ShieldCheck className="w-4 h-4 text-neutral-400" />
+                    {userRole === 'admin' ? 'Settings & Login Control' : 'API Credentials'}
+                  </button>
+                  <button 
                     onClick={() => { setActiveTab('dashboard'); setIsProfileOpen(false); setIsSidebarOpen(false); }}
                     className={`w-full text-left px-4 py-2.5 text-sm transition-colors flex items-center gap-2.5 ${
                       theme === 'light'
@@ -1312,6 +1452,7 @@ export default function App() {
               theme={theme}
               toggleTheme={toggleTheme}
               onLogout={handleLogout}
+              userRole={userRole}
             />
           </div>
         </div>
@@ -1327,16 +1468,6 @@ export default function App() {
           className="flex-1 w-full overflow-y-auto px-4 sm:px-6 md:px-8 py-6 flex flex-col gap-6 md:gap-8"
         >
           
-          {/* Core Global Header bar */}
-          <header className="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-neutral-800 pb-5 pt-1 gap-4 shrink-0" id="app-global-header">
-            <div>
-              <h1 className="text-lg md:text-xl font-medium text-white flex flex-wrap items-center gap-2">
-                <span>{header.title}</span>
-              </h1>
-              <p className="text-xs text-neutral-400 mt-1">{header.subtitle}</p>
-            </div>
-          </header>
-
           {/* Dynamic Inner View Switcher */}
           <section className="flex-1" id="app-viewport-screen-panel">
             <AnimatePresence mode="wait">
@@ -1348,105 +1479,146 @@ export default function App() {
                 transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
                 className="h-full"
               >
-                {activeTab === 'dashboard' && (
-                  <Dashboard 
-                    campaigns={campaigns} 
-                    logs={logs} 
-                    setActiveTab={setActiveTab} 
-                  />
-                )}
+                {(!isConnected && activeTab !== 'smtp' && activeTab !== 'login-control' && activeTab !== 'setup-guide') ? (
+                  <div className="flex flex-col items-center justify-center h-full max-w-md mx-auto text-center px-4 py-16" id="smtp-lock-screen">
+                    <div className="w-16 h-16 bg-red-500/10 text-red-500 rounded-2xl flex items-center justify-center border border-red-500/20 mb-6 shadow-lg shadow-red-500/5 animate-pulse">
+                      <Lock className="w-8 h-8" />
+                    </div>
+                    <h2 className={`text-xl font-bold tracking-tight ${theme === 'light' ? 'text-slate-950' : 'text-white'}`}>SMTP Handshake Required</h2>
+                    <p className={`text-sm mt-2 leading-relaxed ${theme === 'light' ? 'text-slate-600' : 'text-neutral-400'}`}>
+                      You must successfully configure and verify your outgoing SMTP server credentials to unlock outreach, validation, and analytics features.
+                    </p>
+                    <button
+                      onClick={() => setActiveTab('smtp')}
+                      className="mt-6 px-5 py-2.5 bg-red-600 hover:bg-red-500 text-white text-sm font-medium rounded-lg shadow-lg shadow-red-600/10 transition-all flex items-center gap-2 border border-red-500/30 cursor-pointer"
+                    >
+                      <Settings className="w-4 h-4" />
+                      Configure SMTP Server
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {activeTab === 'dashboard' && (
+                      <Dashboard 
+                        campaigns={campaigns} 
+                        logs={logs} 
+                        setActiveTab={setActiveTab} 
+                      />
+                    )}
 
-                {activeTab === 'compose' && (
-                  <Compose 
-                    templates={templates}
-                    onSaveCampaign={handleSaveCampaign}
-                    onAddSendLogs={handleAddSendLogs}
-                    onUpdateCampaignProgress={handleUpdateCampaignProgress}
-                    senderName={smtpSettings.senderName}
-                    smtpSettings={smtpSettings}
-                    addToast={addToast}
-                    fetchWithAuth={fetchWithAuth}
-                    campaignTags={campaignTags}
-                    onAddTag={handleAddTag}
-                    onDeleteTag={handleDeleteTag}
-                    onRenameTag={handleRenameTag}
-                    showConfirm={showConfirm}
-                    prefillEmails={composePrefillEmails}
-                    onClearPrefill={() => setComposePrefillEmails([])}
-                  />
-                )}
+                    {activeTab === 'compose' && (
+                      <Compose 
+                        templates={templates}
+                        onSaveCampaign={handleSaveCampaign}
+                        onAddSendLogs={handleAddSendLogs}
+                        onUpdateCampaignProgress={handleUpdateCampaignProgress}
+                        senderName={smtpSettings.senderName}
+                        smtpSettings={smtpSettings}
+                        addToast={addToast}
+                        fetchWithAuth={fetchWithAuth}
+                        campaignTags={campaignTags}
+                        onAddTag={handleAddTag}
+                        onDeleteTag={handleDeleteTag}
+                        onRenameTag={handleRenameTag}
+                        showConfirm={showConfirm}
+                        prefillEmails={composePrefillEmails}
+                        onClearPrefill={() => setComposePrefillEmails([])}
+                      />
+                    )}
 
-                {activeTab === 'campaigns' && (
-                  <Campaigns 
-                    campaigns={campaigns}
-                    templates={templates}
-                    onAddCampaign={handleSaveCampaign}
-                    onDeleteCampaign={handleDeleteCampaign}
-                    onDeleteCampaignsByTag={handleDeleteCampaignsByTag}
-                    campaignTags={campaignTags}
-                    onDeleteTag={handleDeleteTag}
-                    onRenameTag={handleRenameTag}
-                    showConfirm={showConfirm}
-                  />
-                )}
+                    {activeTab === 'campaigns' && (
+                      <Campaigns 
+                        campaigns={campaigns}
+                        templates={templates}
+                        onAddCampaign={handleSaveCampaign}
+                        onDeleteCampaign={handleDeleteCampaign}
+                        onDeleteCampaignsByTag={handleDeleteCampaignsByTag}
+                        campaignTags={campaignTags}
+                        onDeleteTag={handleDeleteTag}
+                        onRenameTag={handleRenameTag}
+                        showConfirm={showConfirm}
+                      />
+                    )}
 
-                {activeTab === 'templates' && (
-                  <Templates 
-                    templates={templates}
-                    onSaveTemplate={handleSaveTemplate}
-                    onDeleteTemplate={handleDeleteTemplate}
-                    onSeedTemplates={handleSeedTemplates}
-                    addToast={addToast}
-                    fetchWithAuth={fetchWithAuth}
-                  />
-                )}
+                    {activeTab === 'templates' && (
+                      <Templates 
+                        templates={templates}
+                        onSaveTemplate={handleSaveTemplate}
+                        onDeleteTemplate={handleDeleteTemplate}
+                        onSeedTemplates={handleSeedTemplates}
+                        addToast={addToast}
+                        fetchWithAuth={fetchWithAuth}
+                      />
+                    )}
 
-                {activeTab === 'messages' && (
-                  <Messages fetchWithAuth={fetchWithAuth} logs={logs} />
-                )}
+                    {activeTab === 'messages' && (
+                      <Messages fetchWithAuth={fetchWithAuth} logs={logs} />
+                    )}
 
-                {activeTab === 'logs' && (
-                  <OutreachLogs 
-                    logs={logs} 
-                    onClearLogs={handleClearLogs} 
-                    onRefreshLogs={handleRefreshLogs}
-                    addToast={addToast}
-                  />
-                )}
+                    {activeTab === 'logs' && userRole === 'admin' && (
+                      <OutreachLogs 
+                        logs={logs} 
+                        onClearLogs={handleClearLogs} 
+                        onRefreshLogs={handleRefreshLogs}
+                        addToast={addToast}
+                      />
+                    )}
 
-                {activeTab === 'validation-logs' && (
-                  <ValidationLogs 
-                    logs={validationLogs} 
-                    sendLogs={logs}
-                    onClearValidLogs={() => handleClearValidationLogsFiltered(true)}
-                    onClearInvalidLogs={() => handleClearValidationLogsFiltered(false)}
-                    onClearSendLogs={handleClearLogs}
-                  />
-                )}
+                    {activeTab === 'validation-logs' && userRole === 'admin' && (
+                      <ValidationLogs 
+                        logs={validationLogs} 
+                        sendLogs={logs}
+                        onClearValidLogs={() => handleClearValidationLogsFiltered(true)}
+                        onClearInvalidLogs={() => handleClearValidationLogsFiltered(false)}
+                        onClearSendLogs={handleClearLogs}
+                      />
+                    )}
 
-                {activeTab === 'smtp' && (
-                  <SMTPConfig 
-                    smtpSettings={smtpSettings}
-                    onSaveSMTPSettings={handleSaveSMTPSettings}
-                    isConnected={isConnected}
-                    setIsConnected={setIsConnected}
-                    addToast={addToast}
-                    fetchWithAuth={fetchWithAuth}
-                    showConfirm={showConfirm}
-                  />
-                )}
+                    {activeTab === 'smtp' && (
+                      <SMTPConfig 
+                        smtpSettings={smtpSettings}
+                        onSaveSMTPSettings={handleSaveSMTPSettings}
+                        isConnected={isConnected}
+                        setIsConnected={setIsConnected}
+                        addToast={addToast}
+                        fetchWithAuth={fetchWithAuth}
+                        showConfirm={showConfirm}
+                        userRole={userRole}
+                      />
+                    )}
 
-                {activeTab === 'mx-valid' && (
-                  <MXValidator 
-                    templates={templates}
-                    smtpSettings={smtpSettings}
-                    onAddSendLogs={handleAddSendLogs}
-                    onSaveCampaign={handleSaveCampaign}
-                    onAddValidationLogs={handleAddValidationLogs}
-                    addToast={addToast}
-                    fetchWithAuth={fetchWithAuth}
-                    onForwardToCompose={handleForwardToCompose}
-                  />
+                    {activeTab === 'mx-valid' && (
+                      <MXValidator 
+                        templates={templates}
+                        smtpSettings={smtpSettings}
+                        onAddSendLogs={handleAddSendLogs}
+                        onSaveCampaign={handleSaveCampaign}
+                        onAddValidationLogs={handleAddValidationLogs}
+                        addToast={addToast}
+                        fetchWithAuth={fetchWithAuth}
+                        onForwardToCompose={handleForwardToCompose}
+                      />
+                    )}
+
+                    {activeTab === 'login-control' && (
+                      <SettingsControl
+                        theme={theme}
+                        onLogout={handleLogout}
+                        addToast={addToast}
+                        fetchWithAuth={fetchWithAuth}
+                        userRole={userRole}
+                      />
+                    )}
+
+                    {activeTab === 'setup-guide' && (
+                      <SetupGuide
+                        theme={theme}
+                        userRole={userRole}
+                        onGoToSmtp={() => setActiveTab('smtp')}
+                        onGoToKeys={() => setActiveTab('login-control')}
+                      />
+                    )}
+                  </>
                 )}
               </motion.div>
             </AnimatePresence>

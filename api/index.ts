@@ -38,9 +38,27 @@ const ALLOWED_EMAILS = (process.env.ALLOWED_EMAIL || "bugtest999ktest2@gmail.com
   .split(",")
   .map(e => e.trim().toLowerCase());
 
-function isAllowedEmail(email: string) {
+async function isAllowedEmail(email: string) {
   if (!email) return false;
-  return ALLOWED_EMAILS.includes(email.trim().toLowerCase());
+  const target = email.trim().toLowerCase();
+  
+  if (ALLOWED_EMAILS.includes(target)) return true;
+
+  try {
+    const { data } = await supabase
+      .from("allowed_emails")
+      .select("email")
+      .eq("email", target)
+      .maybeSingle();
+
+    if (data && data.email) {
+      return true;
+    }
+  } catch (err) {
+    console.error("Error fetching allowed emails", err);
+  }
+
+  return false;
 }
 
 // AUTH MIDDLEWARE
@@ -59,9 +77,12 @@ async function requireAuth(req: Request, res: Response, next: NextFunction) {
       .gt("expiresAt", new Date().toISOString())
       .maybeSingle();
 
-    if (error || !session || !isAllowedEmail(session.email)) {
+    if (error || !session || !(await isAllowedEmail(session.email))) {
       return res.status(401).json({ status: "error", error: "Session invalid or expired." });
     }
+
+    res.locals.email = session.email.toLowerCase();
+    res.locals.role = ALLOWED_EMAILS.includes(res.locals.email) ? "admin" : "user";
 
     next();
   } catch (err) {
@@ -70,10 +91,12 @@ async function requireAuth(req: Request, res: Response, next: NextFunction) {
 }
 
 // SMTP HELPERS (Migrated to Supabase)
-async function getSMTPSettings() {
-  const { data, error } = await supabase
-    .from("smtp_settings")
-    .select("*");
+async function getSMTPSettings(role?: string, email?: string) {
+  let query = supabase.from("smtp_settings").select("*");
+  if (role === 'user' && email) {
+    query = query.eq("id", email);
+  }
+  const { data, error } = await query;
   return data || [];
 }
 
@@ -88,11 +111,14 @@ async function getLogs() {
   return data || [];
 }
 
-async function getAuditLogs() {
-  const { data, error } = await supabase
-    .from("logs")
-    .select("*")
-    .or("subject.eq.Profile Update,subject.eq.Handshake Verification,recipient.eq.System,campaignName.eq.SMTP Test")
+async function getAuditLogs(role?: string, email?: string) {
+  let query = supabase.from("logs").select("*");
+  if (role === 'user' && email) {
+    query = query.eq("recipient", email);
+  } else {
+    query = query.or("subject.eq.Profile Update,subject.eq.Handshake Verification,recipient.eq.System,campaignName.eq.SMTP Test");
+  }
+  const { data, error } = await query
     .order("timestamp", { ascending: false })
     .limit(50);
   return data || [];
@@ -113,8 +139,8 @@ async function getCampaignTags() {
 // Get SMTP DB Profiles & Handshake history
 app.get("/api/smtp-config", requireAuth, async (req, res) => {
   try {
-    const profiles = await getSMTPSettings();
-    const auditLogs = await getAuditLogs();
+    const profiles = await getSMTPSettings(res.locals.role, res.locals.email);
+    const auditLogs = await getAuditLogs(res.locals.role, res.locals.email);
     res.json({ status: "ok", profiles, logs: auditLogs });
   } catch (err: any) {
     res.status(500).json({ status: "error", error: err.message });
@@ -230,8 +256,9 @@ app.post("/api/smtp-config", requireAuth, async (req, res) => {
   }
 
   try {
+    const profileId = res.locals.role === 'user' ? res.locals.email : (id || "profile-" + Date.now());
     const payload = {
-      id: id || "profile-" + Date.now(),
+      id: profileId,
       gmailAddress: gmailAddress.trim(),
       appPassword: appPassword ? appPassword.trim() : null,
       senderName: senderName.trim(),
@@ -239,6 +266,10 @@ app.post("/api/smtp-config", requireAuth, async (req, res) => {
       host: host ? host.trim() : "smtp.gmail.com",
       port: port ? parseInt(port) : 587
     };
+
+    if (res.locals.role === 'user' && id && id !== res.locals.email) {
+      return res.status(403).json({ status: "error", error: "Unauthorized to update this profile" });
+    }
 
     const { error } = await supabase
       .from("smtp_settings")
@@ -249,15 +280,15 @@ app.post("/api/smtp-config", requireAuth, async (req, res) => {
     // Log activity
     await supabase.from("logs").insert({
         id: "log-" + Date.now(),
-        recipient: "System",
+        recipient: res.locals.role === 'user' ? res.locals.email : "System",
         subject: "Profile Update",
         campaignName: senderName,
         status: "Success",
         timestamp: new Date().toISOString()
     });
 
-    const profiles = await getSMTPSettings();
-    const auditLogs = await getAuditLogs();
+    const profiles = await getSMTPSettings(res.locals.role, res.locals.email);
+    const auditLogs = await getAuditLogs(res.locals.role, res.locals.email);
     res.json({ status: "ok", profiles, logs: auditLogs });
   } catch (err: any) {
     res.status(500).json({ status: "error", error: err.message });
@@ -268,10 +299,14 @@ app.post("/api/smtp-config", requireAuth, async (req, res) => {
 app.delete("/api/smtp-config/:id", requireAuth, async (req, res) => {
   const { id } = req.params;
   
+  if (res.locals.role === 'user' && id !== res.locals.email) {
+    return res.status(403).json({ status: "error", error: "Unauthorized" });
+  }
+  
   try {
     await supabase.from("smtp_settings").delete().eq("id", id);
-    const profiles = await getSMTPSettings();
-    const auditLogs = await getAuditLogs();
+    const profiles = await getSMTPSettings(res.locals.role, res.locals.email);
+    const auditLogs = await getAuditLogs(res.locals.role, res.locals.email);
     res.json({ status: "ok", profiles, logs: auditLogs });
   } catch (err: any) {
     res.status(500).json({ status: "error", error: err.message });
@@ -288,7 +323,7 @@ app.delete("/api/smtp-logs", requireAuth, async (req, res) => {
 
     if (error) throw error;
 
-    const profiles = await getSMTPSettings();
+    const profiles = await getSMTPSettings(res.locals.role, res.locals.email);
     res.json({ status: "ok", profiles, logs: [] });
   } catch (err: any) {
     res.status(500).json({ status: "error", error: err.message });
@@ -376,8 +411,8 @@ app.post("/api/verify-smtp", requireAuth, async (req, res) => {
         })
         .eq("gmailAddress", smtpUser);
 
-      const profiles = await getSMTPSettings();
-      const auditLogs = await getAuditLogs();
+      const profiles = await getSMTPSettings(res.locals.role, res.locals.email);
+      const auditLogs = await getAuditLogs(res.locals.role, res.locals.email);
 
       res.json({ 
         status: "ok", 
@@ -409,8 +444,8 @@ app.post("/api/verify-smtp", requireAuth, async (req, res) => {
         })
         .eq("gmailAddress", smtpUser);
 
-      const profiles = await getSMTPSettings();
-      const auditLogs = await getAuditLogs();
+      const profiles = await getSMTPSettings(res.locals.role, res.locals.email);
+      const auditLogs = await getAuditLogs(res.locals.role, res.locals.email);
 
       res.json({ 
         status: "auth_error", 
@@ -473,9 +508,30 @@ app.post("/api/validate-mx", requireAuth, async (req, res) => {
 // Validate Email Advanced endpoint
 app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
   const { email } = req.body;
-  const mbApiKey = process.env.MAILBOXLAYER_API_KEY;
-  const eaApiKey1 = process.env.EMAIL_AWESOME_API_KEY;
-  const eaApiKey2 = process.env.EMAIL_AWESOME_BACKUP_API_KEY;
+  const currentUserEmail = res.locals.email;
+
+  // Fetch user-specific API keys if they exist in Supabase
+  let userMbApiKey = "";
+  let userEaApiKey = "";
+  try {
+    const { data } = await supabase
+      .from("user_api_keys")
+      .select("mailboxlayer_key, emailawesome_key")
+      .eq("email", currentUserEmail)
+      .maybeSingle();
+
+    if (data) {
+      userMbApiKey = data.mailboxlayer_key || "";
+      userEaApiKey = data.emailawesome_key || "";
+    }
+  } catch (err) {
+    console.warn("Could not fetch user-specific keys (user_api_keys table may not exist yet):", err);
+  }
+
+  // Fall back to system admin environment keys if the user hasn't set their own
+  const mbApiKey = userMbApiKey || process.env.MAILBOXLAYER_API_KEY;
+  const eaApiKey1 = userEaApiKey || process.env.EMAIL_AWESOME_API_KEY;
+  const eaApiKey2 = userEaApiKey ? "" : process.env.EMAIL_AWESOME_BACKUP_API_KEY;
 
   const validateWithMailboxLayer = async (email: string) => {
     if (!mbApiKey) throw new Error("Mailboxlayer API key not configured");
@@ -836,7 +892,7 @@ app.post("/api/send-email", requireAuth, async (req, res) => {
 // IMAP Polling for Messages
 app.get("/api/messages/poll", requireAuth, async (req, res) => {
   try {
-    const profiles = await getSMTPSettings();
+    const profiles = await getSMTPSettings(res.locals.role, res.locals.email);
     const primary = profiles?.find((p: any) => p.id === "primary") || (profiles && profiles.length > 0 ? profiles[0] : null);
 
     if (!primary || !primary.appPassword) {
@@ -975,8 +1031,8 @@ app.post("/api/auth/request-token", async (req, res) => {
   const { email } = req.body;
 
   const emailStr = email ? email.trim().toLowerCase() : "";
-  if (!isAllowedEmail(emailStr)) {
-    return res.status(403).json({ status: "error", error: "Unauthorized email address." });
+  if (!(await isAllowedEmail(emailStr))) {
+    return res.status(403).json({ status: "error", error: "Access restricted. This email is not on our authorized list." });
   }
 
   if (!checkRateLimit(emailStr, 10, 10 * 60 * 1000)) {
@@ -1052,8 +1108,8 @@ app.post("/api/auth/verify-token", async (req, res) => {
   const { email, token, rememberMe } = req.body;
 
   const emailStr = email ? email.trim().toLowerCase() : "";
-  if (!isAllowedEmail(emailStr)) {
-    return res.status(403).json({ status: "error", error: "Unauthorized email address." });
+  if (!(await isAllowedEmail(emailStr))) {
+    return res.status(403).json({ status: "error", error: "Access restricted. This email is not on our authorized list." });
   }
 
   if (!checkRateLimit(emailStr, 10, 60 * 1000)) { 
@@ -1099,7 +1155,9 @@ app.post("/api/auth/verify-token", async (req, res) => {
       maxAge: duration
     });
 
-    res.json({ status: "ok", message: "Authenticated." });
+    const role = ALLOWED_EMAILS.includes(email.toLowerCase()) ? "admin" : "user";
+
+    res.json({ status: "ok", message: "Authenticated.", role });
 
   } catch (error: any) {
     console.error("Token verify error:", error);
@@ -1121,11 +1179,13 @@ app.get("/api/auth/session", async (req, res) => {
       .gt("expiresAt", new Date().toISOString())
       .maybeSingle();
 
-    if (error || !session || !isAllowedEmail(session.email)) {
+    if (error || !session || !(await isAllowedEmail(session.email))) {
       return res.json({ authenticated: false });
     }
+    
+    const role = ALLOWED_EMAILS.includes(session.email.toLowerCase()) ? "admin" : "user";
 
-    res.json({ authenticated: true, email: session.email });
+    res.json({ authenticated: true, email: session.email, role });
   } catch (err) {
     res.json({ authenticated: false });
   }
@@ -1138,6 +1198,152 @@ app.post("/api/auth/logout", async (req, res) => {
   }
   res.clearCookie('sessionId');
   res.json({ status: "ok" });
+});
+
+// ALLOWED EMAILS ENDPOINTS
+app.get("/api/allowed-emails", requireAuth, async (req, res) => {
+  try {
+    const { data } = await supabase
+      .from("allowed_emails")
+      .select("email");
+
+    let dynamicEmails: string[] = [];
+    if (data) {
+      dynamicEmails = data.map((d: any) => d.email);
+    }
+
+    res.json({ 
+      status: "ok", 
+      emails: Array.from(new Set([...ALLOWED_EMAILS, ...dynamicEmails])),
+      primaryEmails: ALLOWED_EMAILS,
+      addedEmails: dynamicEmails
+    });
+  } catch (error: any) {
+    console.error("Error fetching allowed emails:", error);
+    res.status(500).json({ status: "error", error: error.message });
+  }
+});
+
+app.post("/api/allowed-emails", requireAuth, async (req, res) => {
+  const { email } = req.body;
+  if (!email) return res.status(400).json({ status: "error", error: "Email is required." });
+  
+  const target = email.trim().toLowerCase();
+
+  try {
+    if (!ALLOWED_EMAILS.includes(target)) {
+      await supabase.from("allowed_emails").insert({ email: target });
+    }
+
+    const { data } = await supabase
+      .from("allowed_emails")
+      .select("email");
+
+    let dynamicEmails: string[] = [];
+    if (data) {
+      dynamicEmails = data.map((d: any) => d.email);
+    }
+
+    res.json({ 
+      status: "ok", 
+      emails: Array.from(new Set([...ALLOWED_EMAILS, ...dynamicEmails])),
+      primaryEmails: ALLOWED_EMAILS,
+      addedEmails: dynamicEmails
+    });
+  } catch (error: any) {
+    console.error("Error adding allowed email:", error);
+    res.status(500).json({ status: "error", error: error.message });
+  }
+});
+
+app.delete("/api/allowed-emails", requireAuth, async (req, res) => {
+  const { email } = req.body;
+  if (!email) return res.status(400).json({ status: "error", error: "Email is required." });
+  
+  const target = email.trim().toLowerCase();
+  
+  if (ALLOWED_EMAILS.includes(target)) {
+    return res.status(400).json({ status: "error", error: "Cannot remove primary configured emails." });
+  }
+
+  try {
+    await supabase.from("allowed_emails").delete().eq("email", target);
+
+    const { data } = await supabase
+      .from("allowed_emails")
+      .select("email");
+
+    let dynamicEmails: string[] = [];
+    if (data) {
+      dynamicEmails = data.map((d: any) => d.email);
+    }
+
+    res.json({ 
+      status: "ok", 
+      emails: Array.from(new Set([...ALLOWED_EMAILS, ...dynamicEmails])),
+      primaryEmails: ALLOWED_EMAILS,
+      addedEmails: dynamicEmails
+    });
+  } catch (error: any) {
+    console.error("Error removing allowed email:", error);
+    res.status(500).json({ status: "error", error: error.message });
+  }
+});
+
+// USER-SPECIFIC API KEYS ENDPOINTS
+app.get("/api/user-api-keys", requireAuth, async (req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from("user_api_keys")
+      .select("mailboxlayer_key, emailawesome_key")
+      .eq("email", res.locals.email)
+      .maybeSingle();
+
+    if (error) {
+      if (error.code === "P0001" || error.message?.includes("does not exist") || error.message?.includes("relation \"public.user_api_keys\" does not exist")) {
+        return res.json({ status: "ok", keys: { mailboxlayer_key: "", emailawesome_key: "" } });
+      }
+      throw error;
+    }
+
+    res.json({
+      status: "ok",
+      keys: {
+        mailboxlayer_key: data?.mailboxlayer_key || "",
+        emailawesome_key: data?.emailawesome_key || ""
+      }
+    });
+  } catch (err: any) {
+    console.error("Error fetching user api keys:", err);
+    res.json({ status: "ok", keys: { mailboxlayer_key: "", emailawesome_key: "" } });
+  }
+});
+
+app.post("/api/user-api-keys", requireAuth, async (req, res) => {
+  const { mailboxlayer_key, emailawesome_key } = req.body;
+  const email = res.locals.email;
+
+  try {
+    const { error } = await supabase
+      .from("user_api_keys")
+      .upsert({
+        email,
+        mailboxlayer_key: mailboxlayer_key || "",
+        emailawesome_key: emailawesome_key || "",
+        updated_at: new Date().toISOString()
+      }, {
+        onConflict: "email"
+      });
+
+    if (error) {
+      return res.status(400).json({ status: "error", error: error.message });
+    }
+
+    res.json({ status: "ok", message: "API credentials saved successfully!" });
+  } catch (err: any) {
+    console.error("Error saving user api keys:", err);
+    res.status(500).json({ status: "error", error: "Failed to save API credentials. Please ensure the user_api_keys database table is created." });
+  }
 });
 
 export default app;

@@ -15,7 +15,10 @@ import {
   CheckCircle2,
   Sun,
   Moon,
-  LogOut
+  LogOut,
+  Settings,
+  Lock,
+  BookOpen
 } from 'lucide-react';
 import { SMTPSettings } from '../types';
 
@@ -27,19 +30,23 @@ interface SidebarProps {
   theme: 'dark' | 'light';
   toggleTheme: () => void;
   onLogout?: () => void;
+  userRole?: 'admin' | 'user';
 }
 
-export default function Sidebar({ activeTab, setActiveTab, theme, toggleTheme, onLogout }: SidebarProps) {
-  const menuItems = [
+export default function Sidebar({ activeTab, setActiveTab, theme, toggleTheme, onLogout, userRole = 'admin', isConnected }: SidebarProps) {
+  const allMenuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'compose', label: 'Compose', icon: PenTool },
     { id: 'campaigns', label: 'Campaigns', icon: Send },
     { id: 'mx-valid', label: 'MX Validator', icon: ShieldCheck },
     { id: 'templates', label: 'Templates', icon: FileCode },
     { id: 'messages', label: 'Messages', icon: MessageSquare },
-    { id: 'logs', label: 'Send Logs', icon: History },
-    { id: 'validation-logs', label: 'Validation Logs', icon: CheckCircle2 },
+    { id: 'setup-guide', label: 'Setup Guide', icon: BookOpen },
+    { id: 'logs', label: 'Send Logs', icon: History, adminOnly: true },
+    { id: 'validation-logs', label: 'Validation Logs', icon: CheckCircle2, adminOnly: true }
   ];
+
+  const menuItems = allMenuItems.filter(item => userRole === 'admin' || !item.adminOnly);
 
   return (
     <aside 
@@ -52,24 +59,35 @@ export default function Sidebar({ activeTab, setActiveTab, theme, toggleTheme, o
           {menuItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
+            const isLocked = !isConnected && item.id !== 'smtp' && item.id !== 'setup-guide';
+
             return (
               <button
                 key={item.id}
                 id={`nav-${item.id}`}
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors group ${
+                disabled={isLocked}
+                onClick={() => {
+                  if (!isLocked) {
+                    setActiveTab(item.id);
+                  }
+                }}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors group relative ${
                   isActive
                     ? 'bg-neutral-800/50 text-white border border-neutral-700/50 shadow-sm'
+                    : isLocked
+                    ? 'text-neutral-600 cursor-not-allowed border border-transparent opacity-50'
                     : 'text-neutral-400 hover:text-white hover:bg-neutral-800/30 border border-transparent'
                 }`}
               >
-                <Icon className={`w-5 h-5 ${isActive ? 'text-red-500' : 'text-neutral-500'}`} />
+                <Icon className={`w-5 h-5 ${isActive ? 'text-red-500' : isLocked ? 'text-neutral-700' : 'text-neutral-500'}`} />
                 <span>{item.label}</span>
-                {item.id === 'compose' && (
+                {isLocked ? (
+                  <Lock className="w-3.5 h-3.5 ml-auto text-neutral-600" />
+                ) : item.id === 'compose' ? (
                   <span className="ml-auto text-[10px] bg-red-500/10 text-red-500 px-1.5 py-0.5 rounded font-mono border border-red-500/20">
                     LIVE
                   </span>
-                )}
+                ) : null}
               </button>
             );
           })}

@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 
 interface LoginProps {
-  onLogin: () => void;
+  onLogin: (role: string, email: string) => void;
 }
 
 interface MiniToast {
@@ -102,20 +102,31 @@ export default function Login({ onLogin }: LoginProps) {
         body: JSON.stringify({ email }),
       });
       
-      const data = await res.json();
+      let data: any;
+      try {
+        data = await res.json();
+      } catch (jsonErr) {
+        if (res.status === 403) {
+          throw new Error("Access restricted. This email is not on our authorized list.");
+        } else {
+          throw new Error("Failed to connect to authentication services.");
+        }
+      }
       
-      if (data.status === 'ok') {
+      if (res.ok && data.status === 'ok') {
         addToast("Security verification code sent to your email address.", "success");
         setStep('token');
       } else {
-        setError(data.error || 'Failed to send verification code.');
-        addToast(data.error || 'Verification code delivery failed.', "error");
+        const errorMsg = data?.error || 'Failed to send verification code.';
+        setError(errorMsg);
+        addToast(errorMsg, "error");
         // Reset verifications
         resetVerifications();
       }
-    } catch (err) {
-      setError('Connection timeout. Please check SMTP settings.');
-      addToast("Verification transmission failure.", "error");
+    } catch (err: any) {
+      const errMsg = err.message || 'Connection timeout. Please check SMTP settings.';
+      setError(errMsg);
+      addToast(errMsg, "error");
       resetVerifications();
     } finally {
       setIsLoading(false);
@@ -145,21 +156,32 @@ export default function Login({ onLogin }: LoginProps) {
         body: JSON.stringify({ email, token, rememberMe }),
       });
       
-      const data = await res.json();
+      let data: any;
+      try {
+        data = await res.json();
+      } catch (jsonErr) {
+        if (res.status === 403) {
+          throw new Error("Access restricted. This email is not on our authorized list.");
+        } else {
+          throw new Error("Verification check failed. Please check your network connection.");
+        }
+      }
       
-      if (data.status === 'ok') {
+      if (res.ok && data.status === 'ok') {
         addToast("Sign-in verification approved. Redirecting database...", "success");
         localStorage.setItem('isAuthenticated', 'true');
         setTimeout(() => {
-          onLogin();
+          onLogin(data.role || 'user', email);
         }, 1000);
       } else {
-        setError(data.error || 'Invalid verification code.');
-        addToast("Invalid security code mismatch.", "error");
+        const errorMsg = data?.error || 'Invalid verification code.';
+        setError(errorMsg);
+        addToast(errorMsg, "error");
       }
-    } catch (err) {
-      setError('Authentication check failed. Please check your token.');
-      addToast("Identity check timeout.", "error");
+    } catch (err: any) {
+      const errMsg = err.message || 'Authentication check failed. Please check your token.';
+      setError(errMsg);
+      addToast(errMsg, "error");
     } finally {
       setIsLoading(false);
     }
