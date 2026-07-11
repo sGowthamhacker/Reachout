@@ -27,7 +27,7 @@ interface MXValidatorProps {
   templates: EmailTemplate[];
   smtpSettings: SMTPSettings;
   onAddSendLogs: (logs: SendLog[]) => void;
-  onSaveCampaign: (campaign: Campaign) => void;
+  onSaveCampaign: (campaign: Campaign, silent?: boolean) => void;
   onAddValidationLogs?: (logs: ValidationLog[]) => void;
   addToast: (message: string, type: 'success' | 'error') => void;
   fetchWithAuth?: (url: string, options?: RequestInit) => Promise<Response>;
@@ -228,7 +228,7 @@ export default function MXValidator({
     };
 
     // Optimistically triggers state persistence
-    onSaveCampaign(newCampaign);
+    onSaveCampaign(newCampaign, true);
 
     for (let i = 0; i < targets.length; i++) {
       const recipient = targets[i];
@@ -287,7 +287,7 @@ export default function MXValidator({
         sentCount: i + 1,
         openRate: i + 1 >= targets.length ? Math.round(55 + Math.random() * 32) : 0,
         clickRate: i + 1 >= targets.length ? Math.round(25 + Math.random() * 15) : 0
-      });
+      }, true);
     }
 
     setSendingState('completed');

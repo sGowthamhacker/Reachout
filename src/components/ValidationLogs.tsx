@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ValidationLog, SendLog } from '../types';
-import { Trash2, CheckCircle2, XCircle, Clock, ShieldCheck, Send } from 'lucide-react';
+import { Trash2, CheckCircle2, XCircle, Clock, ShieldCheck, Send, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface ValidationLogsProps {
   logs: ValidationLog[];
@@ -11,12 +11,28 @@ interface ValidationLogsProps {
 }
 
 export default function ValidationLogs({ logs, sendLogs = [], onClearValidLogs, onClearInvalidLogs, onClearSendLogs }: ValidationLogsProps) {
-  const validLogs = logs.filter(log => log.isValid);
-  const invalidLogs = logs.filter(log => !log.isValid);
+  const [validationSortOrder, setValidationSortOrder] = useState<'desc' | 'asc'>('desc');
+  const [sendSortOrder, setSendSortOrder] = useState<'desc' | 'asc'>('desc');
+
+  // Sort logs by timestamp based on order state
+  const sortedLogs = [...logs].sort((a, b) => {
+    const timeA = new Date(a.timestamp).getTime();
+    const timeB = new Date(b.timestamp).getTime();
+    return validationSortOrder === 'desc' ? timeB - timeA : timeA - timeB;
+  });
+  
+  const sortedSendLogs = [...sendLogs].sort((a, b) => {
+    const timeA = new Date(a.timestamp).getTime();
+    const timeB = new Date(b.timestamp).getTime();
+    return sendSortOrder === 'desc' ? timeB - timeA : timeA - timeB;
+  });
+
+  const validLogs = sortedLogs.filter(log => log.isValid === true || (log.isValid as any) === 'true');
+  const invalidLogs = sortedLogs.filter(log => log.isValid === false || (log.isValid as any) === 'false' || !log.isValid);
 
   const totalValid = validLogs.length;
   const totalInvalid = invalidLogs.length;
-  const totalSent = sendLogs.length;
+  const totalSent = sortedSendLogs.length;
 
   return (
     <div className="flex flex-col h-full bg-[#0a0a0a] overflow-y-auto">
@@ -30,43 +46,43 @@ export default function ValidationLogs({ logs, sendLogs = [], onClearValidLogs, 
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
-          <div className="bg-[#111111] border border-neutral-800 p-5 md:p-6 rounded-2xl shadow-xl flex items-center gap-4">
+          <div className="bg-[#111111] border border-blue-900/30 p-5 md:p-6 rounded-2xl shadow-xl flex items-center gap-4 hover:border-blue-800/40 transition duration-200">
             <div className="w-12 h-12 rounded-full bg-blue-500/10 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-6 h-6 text-blue-500" />
+              <ShieldCheck className="w-6 h-6 text-blue-400" />
             </div>
             <div>
-              <p className="text-xs text-neutral-500 uppercase tracking-widest font-bold">Total Scans</p>
+              <p className="text-xs text-neutral-400 uppercase tracking-widest font-bold">Total Scans</p>
               <p className="text-2xl md:text-3xl font-black text-white leading-none mt-1">{logs.length}</p>
             </div>
           </div>
           
-          <div className="bg-[#111111] border border-emerald-900/30 p-5 md:p-6 rounded-2xl shadow-xl flex items-center gap-4">
+          <div className="bg-[#111111] border border-emerald-900/30 p-5 md:p-6 rounded-2xl shadow-xl flex items-center gap-4 hover:border-emerald-800/40 transition duration-200">
             <div className="w-12 h-12 rounded-full bg-emerald-500/10 flex items-center justify-center shrink-0">
-              <CheckCircle2 className="w-6 h-6 text-emerald-500" />
+              <CheckCircle2 className="w-6 h-6 text-emerald-400" />
             </div>
             <div>
-              <p className="text-xs text-emerald-500/70 uppercase tracking-widest font-bold">Valid Pathways</p>
-              <p className="text-2xl md:text-3xl font-black text-emerald-500 leading-none mt-1">{totalValid}</p>
+              <p className="text-xs text-emerald-400/80 uppercase tracking-widest font-bold">Valid Pathways</p>
+              <p className="text-2xl md:text-3xl font-black text-emerald-400 leading-none mt-1">{totalValid}</p>
             </div>
           </div>
 
-          <div className="bg-[#111111] border border-red-900/30 p-5 md:p-6 rounded-2xl shadow-xl flex items-center gap-4">
+          <div className="bg-[#111111] border border-red-900/30 p-5 md:p-6 rounded-2xl shadow-xl flex items-center gap-4 hover:border-red-800/40 transition duration-200">
             <div className="w-12 h-12 rounded-full bg-red-500/10 flex items-center justify-center shrink-0">
-              <XCircle className="w-6 h-6 text-red-500" />
+              <XCircle className="w-6 h-6 text-red-400" />
             </div>
             <div>
-              <p className="text-xs text-red-500/70 uppercase tracking-widest font-bold">Invalid Routes</p>
-              <p className="text-2xl md:text-3xl font-black text-red-500 leading-none mt-1">{totalInvalid}</p>
+              <p className="text-xs text-red-400/80 uppercase tracking-widest font-bold">Invalid Routes</p>
+              <p className="text-2xl md:text-3xl font-black text-red-400 leading-none mt-1">{totalInvalid}</p>
             </div>
           </div>
 
-          <div className="bg-[#111111] border border-violet-900/30 p-5 md:p-6 rounded-2xl shadow-xl flex items-center gap-4">
+          <div className="bg-[#111111] border border-violet-900/30 p-5 md:p-6 rounded-2xl shadow-xl flex items-center gap-4 hover:border-violet-800/40 transition duration-200">
             <div className="w-12 h-12 rounded-full bg-violet-500/10 flex items-center justify-center shrink-0">
-              <Send className="w-6 h-6 text-violet-500" />
+              <Send className="w-6 h-6 text-violet-400" />
             </div>
             <div>
-              <p className="text-xs text-violet-500/70 uppercase tracking-widest font-bold">Total Sent</p>
-              <p className="text-2xl md:text-3xl font-black text-violet-500 leading-none mt-1">{totalSent}</p>
+              <p className="text-xs text-violet-400/80 uppercase tracking-widest font-bold">Total Sent</p>
+              <p className="text-2xl md:text-3xl font-black text-violet-400 leading-none mt-1">{totalSent}</p>
             </div>
           </div>
         </div>
@@ -104,14 +120,28 @@ export default function ValidationLogs({ logs, sendLogs = [], onClearValidLogs, 
                 <table className="w-full text-left table-fixed min-w-[300px]">
                   <thead className="sticky top-0 bg-[#0a0a0a]/90 backdrop-blur border-b border-neutral-800 z-10">
                     <tr>
-                      <th className="p-3 text-[9px] uppercase font-black tracking-widest text-neutral-500 w-[60%]">Email</th>
-                      <th className="p-3 text-[9px] uppercase font-black tracking-widest text-neutral-500 text-right w-[40%]">Time</th>
+                      <th className="p-3 text-[9px] uppercase font-black tracking-widest text-neutral-500 w-[45%]">Email</th>
+                      <th className="p-3 text-[9px] uppercase font-black tracking-widest text-neutral-500 w-[30%]">Details</th>
+                      <th className="p-3 text-[9px] uppercase font-black tracking-widest text-neutral-500 text-right w-[25%]">
+                        <button
+                          onClick={() => setValidationSortOrder(prev => prev === 'desc' ? 'asc' : 'desc')}
+                          className="inline-flex items-center gap-1 hover:text-white transition-colors uppercase font-black tracking-widest text-[9px] cursor-pointer focus:outline-none ml-auto"
+                          title={`Sorted ${validationSortOrder === 'desc' ? 'Newest first' : 'Oldest first'}. Click to toggle.`}
+                        >
+                          <span>Time</span>
+                          {validationSortOrder === 'desc' ? (
+                            <ChevronDown className="w-3 h-3 text-red-500 shrink-0" />
+                          ) : (
+                            <ChevronUp className="w-3 h-3 text-red-500 shrink-0" />
+                          )}
+                        </button>
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-800/50">
                     {validLogs.map((log) => (
                       <tr key={log.id} className="hover:bg-white/[0.02] transition-colors group">
-                        <td className="p-3">
+                        <td className="p-3 whitespace-nowrap overflow-hidden">
                           <span 
                             className="text-xs font-medium text-white truncate block max-w-full" 
                             title={log.email}
@@ -119,14 +149,19 @@ export default function ValidationLogs({ logs, sendLogs = [], onClearValidLogs, 
                             {log.email}
                           </span>
                           {log.provider && (
-                            <span className="text-[9px] text-emerald-500/70 inline-block mt-0.5" title="Validation Provider">
+                            <span className="text-[9px] text-emerald-500/70 inline-block mt-0.5 truncate max-w-full" title="Validation Provider">
                               Via: {log.provider}
                             </span>
                           )}
                         </td>
+                        <td className="p-3">
+                          <span className="text-[10px] text-emerald-500/80 block break-words whitespace-normal" title={log.details}>
+                            {log.details || 'Server verified'}
+                          </span>
+                        </td>
                         <td className="p-3 text-right">
                           <span className="text-[10px] text-neutral-500 font-mono">
-                            {new Date(log.timestamp).toLocaleTimeString([], { hour12: true })}
+                            {new Date(log.timestamp).toLocaleString([], { dateStyle: 'short', timeStyle: 'short', hour12: true })}
                           </span>
                         </td>
                       </tr>
@@ -169,7 +204,20 @@ export default function ValidationLogs({ logs, sendLogs = [], onClearValidLogs, 
                     <tr>
                       <th className="p-3 text-[9px] uppercase font-black tracking-widest text-neutral-500 w-[45%]">Email</th>
                       <th className="p-3 text-[9px] uppercase font-black tracking-widest text-neutral-500 w-[30%]">Reason</th>
-                      <th className="p-3 text-[9px] uppercase font-black tracking-widest text-neutral-500 text-right w-[25%]">Time</th>
+                      <th className="p-3 text-[9px] uppercase font-black tracking-widest text-neutral-500 text-right w-[25%]">
+                        <button
+                          onClick={() => setValidationSortOrder(prev => prev === 'desc' ? 'asc' : 'desc')}
+                          className="inline-flex items-center gap-1 hover:text-white transition-colors uppercase font-black tracking-widest text-[9px] cursor-pointer focus:outline-none ml-auto"
+                          title={`Sorted ${validationSortOrder === 'desc' ? 'Newest first' : 'Oldest first'}. Click to toggle.`}
+                        >
+                          <span>Time</span>
+                          {validationSortOrder === 'desc' ? (
+                            <ChevronDown className="w-3 h-3 text-red-500 shrink-0" />
+                          ) : (
+                            <ChevronUp className="w-3 h-3 text-red-500 shrink-0" />
+                          )}
+                        </button>
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-800/50">
@@ -188,14 +236,14 @@ export default function ValidationLogs({ logs, sendLogs = [], onClearValidLogs, 
                             </span>
                           )}
                         </td>
-                        <td className="p-3 leading-none whitespace-nowrap overflow-hidden">
-                          <span className="text-[10px] text-red-400 line-clamp-1 truncate block max-w-full" title={log.error || log.details}>
+                        <td className="p-3">
+                          <span className="text-[10px] text-red-400 block break-words whitespace-normal" title={log.error || log.details}>
                             {log.error || log.details || 'Bad route'}
                           </span>
                         </td>
                         <td className="p-3 text-right">
                           <span className="text-[10px] text-neutral-500 font-mono">
-                            {new Date(log.timestamp).toLocaleTimeString([], { hour12: true })}
+                            {new Date(log.timestamp).toLocaleString([], { dateStyle: 'short', timeStyle: 'short', hour12: true })}
                           </span>
                         </td>
                       </tr>
@@ -211,10 +259,10 @@ export default function ValidationLogs({ logs, sendLogs = [], onClearValidLogs, 
         <div className="flex flex-col min-h-[400px] max-w-full overflow-hidden">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-bold text-white flex items-center gap-2 uppercase tracking-widest">
-              <Send className="w-4 h-4 text-violet-500" />
+              <Send className="w-4 h-4 text-violet-400" />
               Sent Requests
             </h3>
-            {sendLogs && sendLogs.length > 0 && (
+            {sortedSendLogs && sortedSendLogs.length > 0 && (
               <button
                 onClick={onClearSendLogs}
                 className="text-xs text-red-500 hover:text-red-400 font-bold uppercase tracking-widest transition-colors flex items-center gap-1.5"
@@ -226,7 +274,7 @@ export default function ValidationLogs({ logs, sendLogs = [], onClearValidLogs, 
             )}
           </div>
           <div className="bg-[#111111] border border-neutral-800 rounded-2xl shadow-2xl flex-1 flex flex-col overflow-hidden max-w-full">
-            {sendLogs?.length === 0 ? (
+            {sortedSendLogs?.length === 0 ? (
               <div className="flex-1 flex flex-col items-center justify-center p-8 text-neutral-500">
                  <Clock className="w-8 h-8 text-neutral-700 mb-3" />
                  <p className="text-xs font-mono">NO SENT RECORDS</p>
@@ -236,15 +284,29 @@ export default function ValidationLogs({ logs, sendLogs = [], onClearValidLogs, 
                 <table className="w-full text-left table-fixed min-w-[320px]">
                   <thead className="sticky top-0 bg-[#0a0a0a]/90 backdrop-blur border-b border-neutral-800 z-10">
                     <tr>
-                      <th className="p-3 text-[9px] uppercase font-black tracking-widest text-neutral-500 w-[50%]">Email</th>
-                      <th className="p-3 text-[9px] uppercase font-black tracking-widest text-neutral-500 w-[25%]">Status</th>
-                      <th className="p-3 text-[9px] uppercase font-black tracking-widest text-neutral-500 text-right w-[25%]">Time</th>
+                      <th className="p-3 text-[9px] uppercase font-black tracking-widest text-neutral-500 w-[40%]">Email</th>
+                      <th className="p-3 text-[9px] uppercase font-black tracking-widest text-neutral-500 w-[20%]">Status</th>
+                      <th className="p-3 text-[9px] uppercase font-black tracking-widest text-neutral-500 w-[20%]">Details</th>
+                      <th className="p-3 text-[9px] uppercase font-black tracking-widest text-neutral-500 text-right w-[20%]">
+                        <button
+                          onClick={() => setSendSortOrder(prev => prev === 'desc' ? 'asc' : 'desc')}
+                          className="inline-flex items-center gap-1 hover:text-white transition-colors uppercase font-black tracking-widest text-[9px] cursor-pointer focus:outline-none ml-auto"
+                          title={`Sorted ${sendSortOrder === 'desc' ? 'Newest first' : 'Oldest first'}. Click to toggle.`}
+                        >
+                          <span>Time</span>
+                          {sendSortOrder === 'desc' ? (
+                            <ChevronDown className="w-3 h-3 text-red-500 shrink-0" />
+                          ) : (
+                            <ChevronUp className="w-3 h-3 text-red-500 shrink-0" />
+                          )}
+                        </button>
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-800/50">
-                    {sendLogs?.map((log) => (
+                    {sortedSendLogs?.map((log) => (
                       <tr key={log.id} className="hover:bg-white/[0.02] transition-colors group">
-                        <td className="p-3">
+                        <td className="p-3 whitespace-nowrap overflow-hidden">
                           <span 
                             className="text-xs font-medium text-white truncate block max-w-full" 
                             title={log.recipient}
@@ -254,16 +316,21 @@ export default function ValidationLogs({ logs, sendLogs = [], onClearValidLogs, 
                         </td>
                         <td className="p-3">
                           <div className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9px] font-black border tracking-wider shadow-sm transition-all duration-300 truncate max-w-full ${
-                            log.status.toLowerCase() === 'success' 
+                            (log.status || '').toLowerCase() === 'success' 
                               ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' 
                               : 'bg-red-500/10 text-red-400 border-red-500/20'
                           }`}>
-                            {log.status.toUpperCase()}
+                            {(log.status || 'FAILED').toUpperCase()}
                           </div>
+                        </td>
+                        <td className="p-3">
+                          <span className="text-[10px] text-neutral-400 block break-words whitespace-normal" title={log.error || log.subject}>
+                            {log.error || log.subject || 'N/A'}
+                          </span>
                         </td>
                         <td className="p-3 text-right">
                           <span className="text-[10px] text-neutral-500 font-mono">
-                            {new Date(log.timestamp).toLocaleTimeString([], { hour12: true })}
+                            {new Date(log.timestamp).toLocaleString([], { dateStyle: 'short', timeStyle: 'short', hour12: true })}
                           </span>
                         </td>
                       </tr>

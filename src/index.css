@@ -449,6 +449,40 @@ th {
   display: none !important;             /* Chrome, Safari and Opera */
 }
 
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.shimmer-text {
+  background: linear-gradient(
+    90deg,
+    #000000 0%,
+    #d4af37 50%,
+    #000000 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 8s infinite linear;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+@keyframes shake {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-10deg); }
+  40% { transform: rotate(10deg); }
+  60% { transform: rotate(-10deg); }
+  80% { transform: rotate(10deg); }
+}
+
+.bell-shake {
+  animation: shake 3s infinite ease-in-out;
+  display: inline-block;
+  transform-origin: top center;
+}
+
+
 @media (max-width: 768px) {
   html {
     font-size: 15px; /* Boosted base document text scale by 25% in mobile views for pristine premium readability */

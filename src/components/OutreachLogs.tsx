@@ -13,7 +13,9 @@ import {
   Mail,
   AlertTriangle,
   RefreshCw,
-  X
+  X,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { SendLog } from '../types';
 
@@ -30,29 +32,36 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
   const [isClearing, setIsClearing] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
 
-  // Filter logs based on search, status, and type (exclude system/test logs)
-  const filteredLogs = logs.filter(log => {
-    // Filter out technical system logs for transparency in the main outreach view per user request
-    const isSystemLog = 
-      log.recipient === 'System' || 
-      log.subject === 'Profile Update' || 
-      log.subject === 'Handshake Verification' ||
-      log.campaignName === 'SMTP Test';
+  // Filter and sort logs based on search, status, and type (exclude system/test logs)
+  const filteredLogs = logs
+    .filter(log => {
+      // Filter out technical system logs for transparency in the main outreach view per user request
+      const isSystemLog = 
+        log.recipient === 'System' || 
+        log.subject === 'Profile Update' || 
+        log.subject === 'Handshake Verification' ||
+        log.campaignName === 'SMTP Test';
 
-    if (isSystemLog) return false;
+      if (isSystemLog) return false;
 
-    const matchesSearch = 
-      log.recipient.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      log.subject.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      log.campaignName.toLowerCase().includes(searchTerm.toLowerCase());
+      const matchesSearch = 
+        log.recipient.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        log.subject.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        log.campaignName.toLowerCase().includes(searchTerm.toLowerCase());
 
-    const matchesStatus = 
-      statusFilter === 'all' || 
-      log.status.toLowerCase() === statusFilter.toLowerCase();
+      const matchesStatus = 
+        statusFilter === 'all' || 
+        log.status.toLowerCase() === statusFilter.toLowerCase();
 
-    return matchesSearch && matchesStatus;
-  });
+      return matchesSearch && matchesStatus;
+    })
+    .sort((a, b) => {
+      const timeA = new Date(a.timestamp).getTime();
+      const timeB = new Date(b.timestamp).getTime();
+      return sortOrder === 'desc' ? timeB - timeA : timeA - timeB;
+    });
 
   const handleClear = async () => {
     setIsClearing(true);
@@ -179,7 +188,20 @@ export default function OutreachLogs({ logs, onClearLogs, onRefreshLogs, addToas
               <th className="p-4 min-w-[180px]">RECIPIENT</th>
               <th className="p-4 min-w-[240px]">SUBJECT / ERROR</th>
               <th className="p-4 min-w-[120px]">CAMPAIGN</th>
-              <th className="p-4 min-w-[150px]">TIME</th>
+              <th className="p-4 min-w-[150px]">
+                <button
+                  onClick={() => setSortOrder(prev => prev === 'desc' ? 'asc' : 'desc')}
+                  className="flex items-center gap-1.5 hover:text-white transition-colors focus:outline-none font-medium uppercase text-xs cursor-pointer"
+                  title={`Sorted ${sortOrder === 'desc' ? 'Newest first' : 'Oldest first'}. Click to toggle.`}
+                >
+                  <span>TIME</span>
+                  {sortOrder === 'desc' ? (
+                    <ChevronDown className="w-4 h-4 text-red-500 shrink-0" />
+                  ) : (
+                    <ChevronUp className="w-4 h-4 text-red-500 shrink-0" />
+                  )}
+                </button>
+              </th>
               <th className="p-4 min-w-[100px] text-right">STATUS</th>
             </tr>
           </thead>

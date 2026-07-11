@@ -1079,20 +1079,160 @@ app.post("/api/auth/request-token", async (req, res) => {
       },
     });
 
+    // Gather request metadata for high-fidelity security email originality
+    const ipAddress = (req.headers["x-forwarded-for"] as string || "").split(",")[0].trim() || req.ip || req.socket.remoteAddress || "Unknown IP";
+    const userAgent = req.headers["user-agent"] || "Unknown Device";
+    
+    let deviceContext = "Unknown Device";
+    if (userAgent && userAgent !== "Unknown Device") {
+      let os = "Desktop";
+      if (userAgent.includes("Macintosh") || userAgent.includes("Mac OS X")) {
+        os = "macOS";
+      } else if (userAgent.includes("Windows")) {
+        os = "Windows";
+      } else if (userAgent.includes("iPhone") || userAgent.includes("iPad")) {
+        os = "iOS";
+      } else if (userAgent.includes("Android")) {
+        os = "Android";
+      } else if (userAgent.includes("Linux")) {
+        os = "Linux";
+      }
+      
+      let browser = "";
+      if (userAgent.includes("Chrome") && !userAgent.includes("Edg") && !userAgent.includes("OPR")) {
+        browser = "Chrome";
+      } else if (userAgent.includes("Safari") && !userAgent.includes("Chrome")) {
+        browser = "Safari";
+      } else if (userAgent.includes("Firefox")) {
+        browser = "Firefox";
+      } else if (userAgent.includes("Edg")) {
+        browser = "Edge";
+      } else if (userAgent.includes("OPR") || userAgent.includes("Opera")) {
+        browser = "Opera";
+      }
+      
+      deviceContext = browser ? `${os} (${browser})` : os;
+    }
+    
+    const timestamp = new Date().toISOString().replace("T", " ").substring(0, 19) + " UTC";
+
     await transporter.sendMail({
       from: `"${primary.senderName}" <${primary.gmailAddress}>`,
       to: email,
-      subject: "Your CampSec Entry Token",
-      text: `Your security verification token is: ${token}\n\nThis token expires in 5 minutes and can only be used once.`,
+      subject: "🛡️ CampSec Security Verification Token",
+      text: `Your security verification token is: ${token}\n\nDevice: ${deviceContext}\nIP Address: ${ipAddress}\nTimestamp: ${timestamp}\n\nThis token expires in 5 minutes and can only be used once.`,
       html: `
-        <div style="font-family: sans-serif; max-width: 400px; padding: 20px; border: 1px solid #333; background: #000; color: #fff; border-radius: 8px;">
-          <h2 style="color: #ef4444; margin-top: 0;">CampSec Security</h2>
-          <p>Your security verification token is:</p>
-          <div style="font-size: 32px; font-weight: bold; letter-spacing: 4px; padding: 15px; background: #111; border: 1px dashed #444; text-align: center; color: #fff; margin: 20px 0;">
-            ${token}
-          </div>
-          <p style="font-size: 12px; color: #888;">This token expires in 5 minutes and can only be used once.</p>
-        </div>
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>CampSec Security Verification</title>
+        </head>
+        <body style="background-color: #07070a; margin: 0; padding: 40px 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased;">
+          <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color: #07070a; padding: 20px 0;">
+            <tr>
+              <td align="center">
+                <!-- Main Card Container -->
+                <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="max-width: 500px; background-color: #0d0d12; border-radius: 16px; border: 1px solid #1f1f2e; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.6);">
+                  
+                  <!-- Accent Top Border -->
+                  <tr>
+                    <td height="4" style="background: linear-gradient(to right, #ef4444, #b91c1c); line-height: 4px; font-size: 0;">&nbsp;</td>
+                  </tr>
+
+                  <!-- Header Logo Lockup -->
+                  <tr>
+                    <td style="padding: 40px 40px 20px 40px; text-align: center;">
+                      <table align="center" cellpadding="0" cellspacing="0" role="presentation" style="margin: 0 auto;">
+                        <tr>
+                          <td style="padding: 12px 24px; background-color: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.2); border-radius: 12px;">
+                            <div style="font-size: 20px; font-weight: 800; color: #ffffff; letter-spacing: -0.5px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                              <span style="color: #ef4444; font-weight: 900; letter-spacing: 0.5px;">CAMP</span><span style="color: #ffffff; font-weight: 300;">SEC</span>
+                              <span style="display: inline-block; font-family: monospace; font-size: 9px; font-weight: 700; letter-spacing: 1.5px; color: #ef4444; background-color: rgba(239, 68, 68, 0.12); padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(239, 68, 68, 0.25); margin-left: 8px; vertical-align: middle; text-transform: uppercase; line-height: 1;">PORTAL</span>
+                            </div>
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+
+                  <!-- Divider line -->
+                  <tr>
+                    <td style="padding: 0 40px;">
+                      <div style="height: 1px; background-color: #1a1a26;"></div>
+                    </td>
+                  </tr>
+
+                  <!-- Content Body -->
+                  <tr>
+                    <td style="padding: 30px 40px 40px 40px;">
+                      <h2 style="margin: 0 0 12px 0; color: #ffffff; font-size: 18px; font-weight: 600; letter-spacing: -0.2px; text-align: center;">Security Handshake Required</h2>
+                      <p style="margin: 0 0 24px 0; color: #94a3b8; font-size: 13px; line-height: 20px; text-align: center;">
+                        A verification attempt was initiated to access your CampSec Workspace. Please authenticate this session by entering the security token below in your browser portal.
+                      </p>
+                      
+                      <!-- OTP Box -->
+                      <div style="background-color: #050508; border: 1px solid #1e1e2d; border-radius: 12px; padding: 24px; text-align: center; margin-bottom: 24px; box-shadow: inset 0 2px 4px rgba(0,0,0,0.4);">
+                        <p style="margin: 0 0 12px 0; color: #64748b; font-size: 10px; text-transform: uppercase; letter-spacing: 2px; font-weight: 700; font-family: monospace;">One-Time Security Token</p>
+                        <div style="margin: 8px 0 10px 0;">
+                          <span style="font-family: 'SF Mono', 'Courier New', Courier, monospace; font-size: 34px; font-weight: 800; color: #ffffff; letter-spacing: 6px; line-height: 1.2; user-select: all; -webkit-user-select: all; -moz-user-select: all; -ms-user-select: all; cursor: pointer; background-color: #0c0c14; border: 1px solid #2a2a3d; padding: 10px 20px; border-radius: 8px; display: inline-block; text-shadow: 0 0 10px rgba(239, 68, 68, 0.15);" title="Double-click or tap to select all">${token}</span>
+                        </div>
+                        <p style="margin: 8px 0 0 0; color: #475569; font-size: 10px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;">
+                          💡 <strong>Pro-Tip:</strong> Double-click or tap the token above to instantly highlight & copy.
+                        </p>
+                      </div>
+
+                      <!-- Request metadata for high security originality -->
+                      <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color: #0b0b0f; border-radius: 8px; border: 1px solid #1a1a26; margin-bottom: 24px;">
+                        <tr>
+                          <td style="padding: 12px 14px;">
+                            <table width="100%" cellpadding="0" cellspacing="0" role="presentation">
+                              <tr>
+                                <td style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; padding-bottom: 6px;">Requesting IP</td>
+                                <td style="font-size: 11px; color: #94a3b8; font-family: monospace; text-align: right; padding-bottom: 6px;">${ipAddress}</td>
+                              </tr>
+                              <tr>
+                                <td style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; padding-bottom: 6px;">Device context</td>
+                                <td style="font-size: 11px; color: #94a3b8; text-align: right; padding-bottom: 6px;">${deviceContext}</td>
+                              </tr>
+                              <tr>
+                                <td style="font-size: 11px; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">Timestamp</td>
+                                <td style="font-size: 11px; color: #94a3b8; text-align: right;">${timestamp}</td>
+                              </tr>
+                            </table>
+                          </td>
+                        </tr>
+                      </table>
+
+                      <!-- Shield warning panel -->
+                      <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="border-left: 3px solid #ef4444; background-color: rgba(239, 68, 68, 0.03); border-radius: 0 8px 8px 0;">
+                        <tr>
+                          <td style="padding: 12px 16px;">
+                            <p style="margin: 0; color: #94a3b8; font-size: 11px; line-height: 16px;">
+                              <strong style="color: #cbd5e1;">Security Advisory:</strong> This token is valid for 5 minutes only. If you did not initiate this authorization request, please ignore this warning.
+                            </p>
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+
+                  <!-- Footer Information -->
+                  <tr>
+                    <td style="padding: 24px 40px; background-color: #08080c; border-top: 1px solid #161622; text-align: center;">
+                      <p style="margin: 0; color: #475569; font-size: 10px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px;">
+                        Secured by CampSec Infrastructure Suite<br>
+                        This is an automated cryptographic security notice. Please do not reply.
+                      </p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+        </body>
+        </html>
       `,
     });
 

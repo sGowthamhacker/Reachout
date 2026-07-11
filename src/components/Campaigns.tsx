@@ -4,6 +4,7 @@
  */
 
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Search, Plus, Trash2, Edit3, Filter, Calendar, CheckCircle, AlertCircle, ExternalLink, ChevronDown, ChevronUp, X, FileText, MailOpen, Loader2, Clock } from 'lucide-react';
 import { Campaign, CampaignTag, EmailTemplate } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
@@ -43,10 +44,30 @@ export default function Campaigns({
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingCampaign, setEditingCampaign] = useState<Campaign | null>(null);
   const [confirmClearTag, setConfirmClearTag] = useState<string | null>(null);
+  const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
+  
+  // View campaign details
+  const [viewingCampaign, setViewingCampaign] = useState<Campaign | null>(null);
 
   // Rename tag state
   const [isRenamingTag, setIsRenamingTag] = useState(false);
   const [newTagName, setNewTagName] = useState('');
+
+  // Lock body scroll when viewing modal
+  React.useEffect(() => {
+    const mainElement = document.querySelector('main');
+    if (viewingCampaign) {
+      if (mainElement) mainElement.style.overflow = 'hidden';
+      document.body.style.overflow = 'hidden';
+    } else {
+      if (mainElement) mainElement.style.overflow = '';
+      document.body.style.overflow = '';
+    }
+    return () => {
+      if (mainElement) mainElement.style.overflow = '';
+      document.body.style.overflow = '';
+    };
+  }, [viewingCampaign]);
 
   // New inline campaign states
   const [newCampName, setNewCampName] = useState('');
@@ -78,6 +99,13 @@ export default function Campaigns({
     const matchesTag = selectedFilter === 'All Sets' || camp.tag === selectedFilter;
 
     return matchesSearch && matchesTag;
+  });
+
+  // Sort campaigns by timestamp
+  const sortedCampaigns = [...filteredCampaigns].sort((a, b) => {
+    const timeA = new Date(a.timestamp || 0).getTime();
+    const timeB = new Date(b.timestamp || 0).getTime();
+    return sortOrder === 'desc' ? timeB - timeA : timeA - timeB;
   });
 
   // Inline submit action
@@ -337,6 +365,26 @@ export default function Campaigns({
               <Search className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2" />
             </div>
 
+            {/* Sort Toggle */}
+            <button
+              id="campaigns-sort-toggle-btn"
+              onClick={() => setSortOrder(prev => prev === 'desc' ? 'asc' : 'desc')}
+              className="flex items-center gap-1.5 px-3 py-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 rounded-lg text-sm font-medium transition-colors shadow-sm cursor-pointer shrink-0"
+              title={`Sorted ${sortOrder === 'desc' ? 'Newest first' : 'Oldest first'}. Click to toggle.`}
+            >
+              {sortOrder === 'desc' ? (
+                <>
+                  <ChevronDown className="w-4 h-4 text-red-500 shrink-0" />
+                  <span>Newest</span>
+                </>
+              ) : (
+                <>
+                  <ChevronUp className="w-4 h-4 text-red-500 shrink-0" />
+                  <span>Oldest</span>
+                </>
+              )}
+            </button>
+
             {/* Create inline button toggle */}
             <button
               id="toggle-inline-form-btn"
@@ -466,7 +514,7 @@ export default function Campaigns({
 
         {/* List of Campaigns */}
         <div className="flex-1 overflow-y-auto" id="campaigns-grid-layout">
-          {filteredCampaigns.map((camp) => {
+          {sortedCampaigns.map((camp) => {
             let labelText = 'Needs Warming';
             let bgBar = 'bg-red-500';
             
@@ -486,7 +534,8 @@ export default function Campaigns({
               <motion.div variants={itemVariants}
                 key={camp.id} 
                 id={`campaign-card-${camp.id}`}
-                className="p-6 border-b border-neutral-800 hover:bg-neutral-800/20 transition-colors flex flex-col md:flex-row md:items-center gap-6 group"
+                className="p-6 border-b border-neutral-800 hover:bg-neutral-800/20 transition-colors flex flex-col md:flex-row md:items-center gap-6 group cursor-pointer"
+                onClick={() => setViewingCampaign(camp)}
               >
                 <div className="flex-1">
                   <div className="flex items-center gap-3 mb-2">
@@ -571,7 +620,7 @@ export default function Campaigns({
                   <div className="flex items-center sm:pr-2 min-w-fit shrink-0">
                     <button
                       id={`edit-campaign-${camp.id}`}
-                      onClick={() => handleEditClick(camp)}
+                      onClick={(e) => { e.stopPropagation(); handleEditClick(camp); }}
                       className="p-2 text-neutral-500 hover:text-white hover:bg-neutral-800 rounded transition-colors"
                       title="Edit Campaign"
                     >
@@ -579,7 +628,7 @@ export default function Campaigns({
                     </button>
                     <button
                       id={`delete-campaign-${camp.id}`}
-                      onClick={() => handleDeleteCampaignLocal(camp.id, camp.name)}
+                      onClick={(e) => { e.stopPropagation(); handleDeleteCampaignLocal(camp.id, camp.name); }}
                       className="p-2 text-neutral-500 hover:text-red-500 hover:bg-neutral-800 rounded transition-colors"
                       title="Delete Campaign"
                     >
@@ -600,6 +649,100 @@ export default function Campaigns({
           )}
         </div>
       </motion.div>
+
+      {/* Campaign Details Modal */}
+      {typeof document !== 'undefined' && document.body && 
+        createPortal(
+          <AnimatePresence>
+            {viewingCampaign && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 bg-black/60 backdrop-blur-sm"
+                onClick={() => setViewingCampaign(null)}
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95, y: 10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95, y: 10 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="bg-neutral-900 border border-neutral-800 rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-4rem)]"
+                >
+                  <div className="p-6 flex justify-between items-start border-b border-neutral-800 bg-neutral-900/50 shrink-0">
+                    <div>
+                      <h3 className="text-xl font-bold text-white mb-1">{viewingCampaign.name}</h3>
+                      <div className="flex items-center gap-2 text-xs text-neutral-400">
+                        <span className="px-2 py-0.5 rounded-full bg-neutral-800 border border-neutral-700">
+                          {viewingCampaign.tag || 'No Set'}
+                        </span>
+                        <span>•</span>
+                        <span>{new Date(viewingCampaign.timestamp).toLocaleDateString()}</span>
+                        <span>•</span>
+                        <span className={`uppercase font-bold tracking-wider ${
+                          viewingCampaign.status === 'completed' ? 'text-emerald-500' :
+                          viewingCampaign.status === 'sending' ? 'text-blue-500' :
+                          viewingCampaign.status === 'paused' ? 'text-amber-500' : 'text-neutral-500'
+                        }`}>
+                          {viewingCampaign.status}
+                        </span>
+                      </div>
+                    </div>
+                    <button 
+                      onClick={() => setViewingCampaign(null)}
+                      className="p-2 text-neutral-400 hover:text-white hover:bg-neutral-800 rounded-lg transition-colors"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  <div className="p-4 sm:px-6 sm:py-5 shrink-0">
+                    {/* Email Header */}
+                    <div className="space-y-2">
+                      <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-3 text-sm">
+                        <span className="text-neutral-500 w-16 font-medium shrink-0">From:</span>
+                        <span className="text-white">Active SMTP Sender Configuration</span>
+                      </div>
+                      <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-3 text-sm">
+                        <span className="text-neutral-500 w-16 font-medium shrink-0">To:</span>
+                        <span className="text-white max-w-full overflow-hidden text-ellipsis whitespace-nowrap" title={viewingCampaign.recipients.join(', ')}>
+                          {viewingCampaign.recipients.join(', ')} <span className="text-neutral-500 text-xs">({viewingCampaign.totalRecipients} recipients)</span>
+                        </span>
+                      </div>
+                      <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-3 text-sm">
+                        <span className="text-neutral-500 w-16 font-medium shrink-0">Subject:</span>
+                        <span className="text-white font-medium">{viewingCampaign.subject}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Email Body */}
+                  <div className="bg-neutral-950 border-t border-neutral-800 flex flex-col min-h-0 flex-1">
+                    <div className="px-4 py-3 sm:px-6 bg-neutral-900/50 border-b border-neutral-800 shrink-0">
+                      <span className="text-xs text-neutral-500 uppercase tracking-wider font-semibold">Message Preview</span>
+                    </div>
+                    <div className="overflow-y-auto min-h-0 flex-1">
+                      <div className="p-4 sm:p-6 pb-8 sm:pb-10">
+                        {(() => {
+                          const template = templates.find(t => t.id === viewingCampaign.templateId);
+                          return template ? (
+                            <div 
+                              className="prose prose-invert prose-sm max-w-none text-neutral-300 leading-relaxed whitespace-pre-wrap"
+                              dangerouslySetInnerHTML={{ __html: template.body }}
+                            />
+                          ) : (
+                            <p className="text-neutral-500 italic text-sm">Custom message or template no longer available.</p>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.getElementById('app-root-layout') || document.body
+        )}
     </motion.div>
   );
 }

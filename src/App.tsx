@@ -46,6 +46,12 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
+const isMXVerificationLog = (log: SendLog) => {
+  if (!log || !log.campaignName) return false;
+  const name = log.campaignName.toLowerCase();
+  return name.startsWith('mx verification run') || name.includes('mx verification') || name.includes('mx validator');
+};
+
 export default function App() {
   // Authentication state
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
@@ -512,7 +518,7 @@ export default function App() {
         }
         
         try {
-          const { data: logsData } = await supabase.from('logs').select('*');
+          const { data: logsData } = await supabase.from('logs').select('*').order('timestamp', { ascending: false });
           if (logsData) {
             setLogs(logsData);
             saveToStorage('logs', logsData);
@@ -520,9 +526,9 @@ export default function App() {
         } catch (e) {
           console.log('Logs table fetch failed:', e);
         }
-
+        
         try {
-          const { data: valLogsData } = await supabase.from('validation_logs').select('*');
+          const { data: valLogsData } = await supabase.from('validation_logs').select('*').order('timestamp', { ascending: false });
           if (valLogsData) {
             setValidationLogs(valLogsData);
             saveToStorage('validationLogs', valLogsData);
@@ -578,7 +584,7 @@ export default function App() {
       // Set up real-time subscriptions
       logsSubscription = supabase.channel('public:logs')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'logs' }, async () => {
-          const { data: logsData } = await supabase.from('logs').select('*');
+          const { data: logsData } = await supabase.from('logs').select('*').order('timestamp', { ascending: false });
           if (logsData) {
             setLogs(logsData);
             saveToStorage('logs', logsData);
@@ -608,7 +614,7 @@ export default function App() {
 
       validationLogsSubscription = supabase.channel('public:validation_logs')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'validation_logs' }, async () => {
-          const { data: valLogsData } = await supabase.from('validation_logs').select('*');
+          const { data: valLogsData } = await supabase.from('validation_logs').select('*').order('timestamp', { ascending: false });
           if (valLogsData) {
             setValidationLogs(valLogsData);
             saveToStorage('validationLogs', valLogsData);
@@ -751,7 +757,7 @@ export default function App() {
     }
   };
 
-  const handleSaveCampaign = async (payload: Campaign) => {
+  const handleSaveCampaign = async (payload: Campaign, silent: boolean = false) => {
     // Sanitize tag: convert empty string to null for DB foreign key satisfaction
     const sanitizedPayload = {
       ...payload,
@@ -771,13 +777,13 @@ export default function App() {
       return next;
     });
     if (userRole === 'user') {
-      addToast('Campaign saved', 'success');
+      if (!silent) addToast('Campaign saved', 'success');
       return;
     }
     try {
       const { error } = await supabase.from('campaigns').upsert(sanitizedPayload);
       if (error) throw error;
-      addToast('Campaign saved', 'success');
+      if (!silent) addToast('Campaign saved', 'success');
     } catch (e: any) {
       console.error('Save campaign failed:', e);
       addToast(e.message || 'Failed to save campaign', 'error');
@@ -859,7 +865,8 @@ export default function App() {
     });
     if (userRole === 'user') return;
     try {
-      await supabase.from('validation_logs').insert(newLogs);
+      const { error } = await supabase.from('validation_logs').insert(newLogs);
+      if (error) console.error('Insert validation logs failed:', error);
     } catch (e) {
       console.log('Insert validation logs failed:', e);
     }
@@ -977,22 +984,47 @@ export default function App() {
 
   const handleClearLogs = async () => {
     if (userRole === 'user') {
-      setLogs([]);
-      saveToStorage('logs', []);
+      setLogs(prev => {
+        const next = prev.filter(isMXVerificationLog);
+        saveToStorage('logs', next);
+        return next;
+      });
       addToast('Send logs cleared.', 'success');
       return;
     }
     try {
-      // Clear logs from database in a single transaction with condition to satisfy Supabase's safe deletion rules
+      const { error } = await supabase.from('logs').delete().not('campaignName', 'like', 'MX Verification Run%');
+      if (error) throw error;
+      
+      setLogs(prev => {
+        const next = prev.filter(isMXVerificationLog);
+        saveToStorage('logs', next);
+        return next;
+      });
+      addToast('Send logs cleared.', 'success');
+    } catch (e) {
+      console.error('Clear logs failed:', e);
+      addToast('Failed to clear logs from database: ' + (e as any).message, 'error');
+    }
+  };
+
+  const handleClearValidationSendLogs = async () => {
+    if (userRole === 'user') {
+      setLogs([]);
+      saveToStorage('logs', []);
+      addToast('Sent logs cleared.', 'success');
+      return;
+    }
+    try {
       const { error } = await supabase.from('logs').delete().neq('id', '_');
       if (error) throw error;
       
       setLogs([]);
       saveToStorage('logs', []);
-      addToast('Send logs cleared.', 'success');
+      addToast('Sent logs cleared.', 'success');
     } catch (e) {
-      console.error('Clear logs failed:', e);
-      addToast('Failed to clear logs from database: ' + (e as any).message, 'error');
+      console.error('Clear sent logs failed:', e);
+      addToast('Failed to clear sent logs: ' + (e as any).message, 'error');
     }
   };
 
@@ -1094,15 +1126,19 @@ export default function App() {
   if (!isAuthenticated) {
     return (
       <>
-        <Login onLogin={(role, email) => {
-          setIsAuthenticated(true);
-          setUserRole(role as 'admin' | 'user');
-          setUserEmail(email || '');
-          localStorage.setItem('isAuthenticated', 'true');
-          localStorage.setItem('userRole', role);
-          localStorage.setItem('userEmail', email || '');
-          addToast(`Authentication Handshake Verified. Welcome back, ${role === 'admin' ? 'Admin' : 'User'}.`, 'success');
-        }} />
+        <Login 
+          theme={theme}
+          toggleTheme={toggleTheme}
+          onLogin={(role, email) => {
+            setIsAuthenticated(true);
+            setUserRole(role as 'admin' | 'user');
+            setUserEmail(email || '');
+            localStorage.setItem('isAuthenticated', 'true');
+            localStorage.setItem('userRole', role);
+            localStorage.setItem('userEmail', email || '');
+            addToast(`Authentication Handshake Verified. Welcome back, ${role === 'admin' ? 'Admin' : 'User'}.`, 'success');
+          }} 
+        />
         <Toasts toasts={toasts} removeToast={removeToast} />
       </>
     );
@@ -1557,7 +1593,7 @@ export default function App() {
 
                     {activeTab === 'logs' && userRole === 'admin' && (
                       <OutreachLogs 
-                        logs={logs} 
+                        logs={logs.filter(log => !isMXVerificationLog(log))} 
                         onClearLogs={handleClearLogs} 
                         onRefreshLogs={handleRefreshLogs}
                         addToast={addToast}
@@ -1570,7 +1606,7 @@ export default function App() {
                         sendLogs={logs}
                         onClearValidLogs={() => handleClearValidationLogsFiltered(true)}
                         onClearInvalidLogs={() => handleClearValidationLogsFiltered(false)}
-                        onClearSendLogs={handleClearLogs}
+                        onClearSendLogs={handleClearValidationSendLogs}
                       />
                     )}
 
