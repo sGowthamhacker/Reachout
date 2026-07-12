@@ -449,6 +449,39 @@ th {
   display: none !important;             /* Chrome, Safari and Opera */
 }
 
+/* Scrollbar Thin Utility Class for neat micro-scrolls in pickers */
+.scrollbar-thin {
+  scrollbar-width: thin !important;
+  scrollbar-color: #ef4444 #0a0a0a !important;
+}
+.scrollbar-thin::-webkit-scrollbar {
+  width: 4px !important;
+  height: 4px !important;
+}
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: #0a0a0a !important;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background: #27272a !important;
+  border-radius: 2px !important;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background: #ef4444 !important;
+}
+
+#app-root-layout.theme-light .scrollbar-thin {
+  scrollbar-color: #dc2626 #f1f5f9 !important;
+}
+#app-root-layout.theme-light .scrollbar-thin::-webkit-scrollbar-track {
+  background: #f1f5f9 !important;
+}
+#app-root-layout.theme-light .scrollbar-thin::-webkit-scrollbar-thumb {
+  background: #cbd5e1 !important;
+}
+#app-root-layout.theme-light .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background: #dc2626 !important;
+}
+
 @keyframes shimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
@@ -488,3 +521,91 @@ th {
     font-size: 15px; /* Boosted base document text scale by 25% in mobile views for pristine premium readability */
   }
 }
+
+/* DatePicker Dark Theme Overrides */
+.react-datepicker {
+  background-color: #171717 !important;
+  border: 1px solid #262626 !important;
+  font-family: inherit !important;
+  color: #fff !important;
+}
+
+.react-datepicker__header {
+  background-color: #171717 !important;
+  border-bottom: 1px solid #262626 !important;
+}
+
+.react-datepicker__current-month, 
+.react-datepicker-time__header, 
+.react-datepicker-year-header {
+  color: #fff !important;
+}
+
+.react-datepicker__day-name, 
+.react-datepicker__day, 
+.react-datepicker__time-name {
+  color: #a3a3a3 !important;
+}
+
+.react-datepicker__day:hover, 
+.react-datepicker__month-text:hover, 
+.react-datepicker__quarter-text:hover, 
+.react-datepicker__year-text:hover {
+  background-color: #262626 !important;
+  color: #fff !important;
+}
+
+.react-datepicker__day--selected, 
+.react-datepicker__day--keyboard-selected {
+  background-color: #ef4444 !important;
+  color: #fff !important;
+}
+
+.react-datepicker__time-container {
+  border-left: 1px solid #262626 !important;
+}
+
+.react-datepicker__time-container .react-datepicker__time {
+  background-color: #171717 !important;
+}
+
+.react-datepicker__time-list-item {
+  color: #a3a3a3 !important;
+}
+
+.react-datepicker__time-list-item:hover {
+  background-color: #262626 !important;
+  color: #fff !important;
+}
+
+.react-datepicker__time-list-item--selected {
+  background-color: #ef4444 !important;
+  color: #fff !important;
+}
+
+.react-datepicker-wrapper, .react-datepicker__input-container {
+  display: block;
+  width: 100%;
+}
+
+/* Datepicker Triangle overrides */
+.react-datepicker__triangle {
+  display: none !important;
+}
+
+.react-datepicker-popper[data-placement^="bottom"] {
+  padding-top: 10px !important;
+}
+
+.react-datepicker-popper[data-placement^="top"] {
+  padding-bottom: 10px !important;
+}
+
+/* Ensure modal/popup backdrop overlays remain beautifully dark and blurred even in light theme */
+#app-root-layout.theme-light .popup-backdrop,
+#app-root-layout .popup-backdrop {
+  background-color: rgba(0, 0, 0, 0.72) !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+}
+

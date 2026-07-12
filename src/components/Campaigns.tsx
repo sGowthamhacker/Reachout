@@ -5,7 +5,7 @@
 
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, Plus, Trash2, Edit3, Filter, Calendar, CheckCircle, AlertCircle, ExternalLink, ChevronDown, ChevronUp, X, FileText, MailOpen, Loader2, Clock } from 'lucide-react';
+import { Search, Plus, Trash2, Edit3, Filter, Calendar, CheckCircle, AlertCircle, ExternalLink, ChevronDown, ChevronUp, X, FileText, MailOpen, Loader2, Clock, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Campaign, CampaignTag, EmailTemplate } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -46,14 +46,27 @@ export default function Campaigns({
   const [confirmClearTag, setConfirmClearTag] = useState<string | null>(null);
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
   
+  // Tab to switch between normal campaigns and scheduled campaigns
+  const [campaignTypeTab, setCampaignTypeTab] = useState<'normal' | 'scheduled'>('normal');
+
+  // Pagination states
+  const [currentPage, setCurrentPage] = React.useState(1);
+  const itemsPerPage = 15;
+
+  // Reset page on filter changes
+  React.useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, selectedFilter, campaignTypeTab, sortOrder]);
+  
   // View campaign details
   const [viewingCampaign, setViewingCampaign] = useState<Campaign | null>(null);
+  const [showAllRecipients, setShowAllRecipients] = useState(false);
 
   // Rename tag state
   const [isRenamingTag, setIsRenamingTag] = useState(false);
   const [newTagName, setNewTagName] = useState('');
 
-  // Lock body scroll when viewing modal
+  // Lock body scroll when viewing modal and reset recipient toggle
   React.useEffect(() => {
     const mainElement = document.querySelector('main');
     if (viewingCampaign) {
@@ -62,6 +75,7 @@ export default function Campaigns({
     } else {
       if (mainElement) mainElement.style.overflow = '';
       document.body.style.overflow = '';
+      setShowAllRecipients(false);
     }
     return () => {
       if (mainElement) mainElement.style.overflow = '';
@@ -92,13 +106,16 @@ export default function Campaigns({
 
   // Search and Tag Filter application
   const filteredCampaigns = campaigns.filter(camp => {
+    const isScheduled = camp.scheduledAt && camp.status === 'draft';
+    const matchesType = campaignTypeTab === 'normal' ? !isScheduled : isScheduled;
+
     const matchesSearch = 
       camp.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       camp.subject.toLowerCase().includes(searchTerm.toLowerCase());
     
     const matchesTag = selectedFilter === 'All Sets' || camp.tag === selectedFilter;
 
-    return matchesSearch && matchesTag;
+    return matchesType && matchesSearch && matchesTag;
   });
 
   // Sort campaigns by timestamp
@@ -107,6 +124,11 @@ export default function Campaigns({
     const timeB = new Date(b.timestamp || 0).getTime();
     return sortOrder === 'desc' ? timeB - timeA : timeA - timeB;
   });
+
+  const totalPages = Math.ceil(sortedCampaigns.length / itemsPerPage);
+  const indexOfLastItem = currentPage * itemsPerPage;
+  const indexOfFirstItem = indexOfLastItem - itemsPerPage;
+  const currentCampaigns = sortedCampaigns.slice(indexOfFirstItem, indexOfLastItem);
 
   // Inline submit action
   const handleDeleteCampaignLocal = (id: string, name: string) => {
@@ -221,7 +243,7 @@ export default function Campaigns({
       opacity: 1, 
       y: 0, 
       filter: 'blur(0px)',
-      transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1] } 
+      transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1] as any } 
     }
   };
 
@@ -233,6 +255,32 @@ export default function Campaigns({
       initial="hidden"
       animate="visible"
     >
+      
+      {/* Campaign Type Tab switcher (Sent/Active vs Scheduled/Pending) */}
+      <motion.div variants={itemVariants} className="flex bg-neutral-900 p-1.5 rounded-xl border border-neutral-800 max-w-lg">
+        <button
+          onClick={() => setCampaignTypeTab('normal')}
+          className={`flex-1 py-2 px-4 rounded-lg text-xs font-semibold uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${
+            campaignTypeTab === 'normal'
+              ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm'
+              : 'text-neutral-400 hover:text-white'
+          }`}
+        >
+          <CheckCircle className="w-4 h-4 text-emerald-500" />
+          <span>Active & Sent ({campaigns.filter(c => !(c.scheduledAt && c.status === 'draft')).length})</span>
+        </button>
+        <button
+          onClick={() => setCampaignTypeTab('scheduled')}
+          className={`flex-1 py-2 px-4 rounded-lg text-xs font-semibold uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${
+            campaignTypeTab === 'scheduled'
+              ? 'bg-neutral-800 text-white border border-neutral-700 shadow-sm'
+              : 'text-neutral-400 hover:text-white'
+          }`}
+        >
+          <Clock className="w-4 h-4 text-purple-400" />
+          <span>Scheduled / Pending ({campaigns.filter(c => !!(c.scheduledAt && c.status === 'draft')).length})</span>
+        </button>
+      </motion.div>
       
       {/* Search and Navigation Ribbon */}
       <motion.div variants={itemVariants} className="bg-neutral-900 border border-neutral-800 rounded-xl overflow-hidden flex flex-col">
@@ -514,7 +562,7 @@ export default function Campaigns({
 
         {/* List of Campaigns */}
         <div className="flex-1 overflow-y-auto" id="campaigns-grid-layout">
-          {sortedCampaigns.map((camp) => {
+          {currentCampaigns.map((camp) => {
             let labelText = 'Needs Warming';
             let bgBar = 'bg-red-500';
             
@@ -549,12 +597,15 @@ export default function Campaigns({
                         ? 'bg-blue-500/10 text-blue-500 border-blue-500/20 ring-blue-500/5 animate-pulse'
                         : camp.status === 'paused'
                         ? 'bg-amber-500/10 text-amber-500 border-amber-500/20 ring-amber-500/5'
+                        : camp.scheduledAt
+                        ? 'bg-purple-500/10 text-purple-500 border-purple-500/20 ring-purple-500/5'
                         : 'bg-neutral-800 text-neutral-400 border-neutral-700 ring-neutral-500/5'
                     }`}>
                         <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-white shrink-0 ${
                              camp.status === 'completed' ? 'bg-emerald-500' : 
                              camp.status === 'sending' ? 'bg-blue-500' :
-                             camp.status === 'paused' ? 'bg-amber-500' : 'bg-neutral-600'
+                             camp.status === 'paused' ? 'bg-amber-500' : 
+                             camp.scheduledAt ? 'bg-purple-500' : 'bg-neutral-600'
                         }`}>
                             {camp.status === 'completed' ? (
                                 <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
@@ -564,9 +615,11 @@ export default function Campaigns({
                                 <Loader2 className="w-2.5 h-2.5 animate-spin" />
                             ) : camp.status === 'paused' ? (
                                 <Clock className="w-2.5 h-2.5" strokeWidth={4} />
+                            ) : camp.scheduledAt ? (
+                                <Clock className="w-2.5 h-2.5" strokeWidth={4} />
                             ) : <AlertCircle className="w-2.5 h-2.5" />}
                         </div>
-                      {camp.status}
+                      {camp.scheduledAt && camp.status === 'draft' ? 'SCHEDULED' : camp.status}
                     </div>
                   </div>
                   <p className="text-sm text-neutral-400 mb-3 block max-w-lg truncate">
@@ -574,13 +627,13 @@ export default function Campaigns({
                   </p>
                   <div className="flex items-center gap-4 text-xs font-medium text-neutral-500 border-l-2 border-neutral-800 pl-3">
                     <span className="flex items-center gap-1.5"><FileText className="w-3.5 h-3.5" /> {camp.tag}</span>
-                    <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" /> {new Date(camp.timestamp).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                    <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" /> {camp.scheduledAt && camp.status === 'draft' ? `Scheduled: ${new Date(camp.scheduledAt).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}` : new Date(camp.timestamp).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}</span>
                     <span className="flex items-center gap-1.5"><MailOpen className="w-3.5 h-3.5" /> {camp.totalRecipients}</span>
                   </div>
                 </div>
 
                 {/* Expanded Metrics for List View */}
-                <div className="flex flex-col sm:flex-row sm:items-center items-start gap-6 sm:gap-8 md:min-w-[400px]">
+                <div className="flex flex-col sm:flex-row sm:items-center items-start gap-6 sm:gap-8 w-full md:w-auto md:min-w-[320px] lg:min-w-[400px] flex-shrink-0">
                   {/* Progress Meter */}
                   <div className="w-full sm:flex-1">
                     <div className="flex justify-between items-center mb-1.5">
@@ -643,11 +696,64 @@ export default function Campaigns({
           {filteredCampaigns.length === 0 && (
             <div className="text-center py-16" id="campaigns-empty-view">
               <Filter className="w-8 h-8 text-neutral-600 mx-auto mb-3" />
-              <p className="text-neutral-400 text-sm">No campaigns match your search criteria or tag category filters.</p>
-              <p className="text-xs text-neutral-500 mt-1">Try selecting another filter or use "New Campaign".</p>
+              <p className="text-neutral-400 text-sm">
+                {campaignTypeTab === 'scheduled' 
+                  ? 'No scheduled campaigns match your criteria.' 
+                  : 'No campaigns match your search criteria or tag category filters.'}
+              </p>
+              <p className="text-xs text-neutral-500 mt-1">
+                {campaignTypeTab === 'scheduled' 
+                  ? 'Schedule campaigns on the Compose page to queue them here.' 
+                  : 'Try selecting another filter or use "New Campaign".'}
+              </p>
             </div>
           )}
         </div>
+
+        {totalPages > 1 && (
+          <div className="px-6 py-4 border-t border-neutral-800 flex flex-col sm:flex-row items-center justify-between gap-4 bg-neutral-900/50" id="campaigns-pagination">
+            <div className="text-xs text-neutral-400">
+              Showing <span className="font-semibold text-white">{indexOfFirstItem + 1}</span> to{' '}
+              <span className="font-semibold text-white">
+                {Math.min(indexOfLastItem, sortedCampaigns.length)}
+              </span>{' '}
+              of <span className="font-semibold text-white">{sortedCampaigns.length}</span> campaigns
+            </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto max-w-full">
+              <button
+                onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                disabled={currentPage === 1}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-neutral-800 border border-neutral-700 hover:bg-neutral-700 hover:text-white disabled:opacity-40 disabled:hover:bg-neutral-800 disabled:hover:text-neutral-400 transition-all flex items-center gap-1 text-neutral-300"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>Prev</span>
+              </button>
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => {
+                return (
+                  <button
+                    key={page}
+                    onClick={() => setCurrentPage(page)}
+                    className={`w-8 h-8 rounded-lg text-xs font-semibold border transition-all ${
+                      currentPage === page
+                        ? 'bg-red-500/20 text-red-500 border-red-500/30'
+                        : 'bg-neutral-800 text-neutral-400 border-neutral-700 hover:bg-neutral-700 hover:text-white'
+                    }`}
+                  >
+                    {page}
+                  </button>
+                );
+              })}
+              <button
+                onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                disabled={currentPage === totalPages}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-neutral-800 border border-neutral-700 hover:bg-neutral-700 hover:text-white disabled:opacity-40 disabled:hover:bg-neutral-800 disabled:hover:text-neutral-400 transition-all flex items-center gap-1 text-neutral-300"
+              >
+                <span>Next</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </motion.div>
 
       {/* Campaign Details Modal */}
@@ -659,7 +765,7 @@ export default function Campaigns({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 bg-black/60 backdrop-blur-sm"
+                className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 bg-black/70 backdrop-blur-md popup-backdrop"
                 onClick={() => setViewingCampaign(null)}
               >
                 <motion.div
@@ -677,14 +783,19 @@ export default function Campaigns({
                           {viewingCampaign.tag || 'No Set'}
                         </span>
                         <span>•</span>
-                        <span>{new Date(viewingCampaign.timestamp).toLocaleDateString()}</span>
+                        <span>
+                          {viewingCampaign.scheduledAt && viewingCampaign.status === 'draft' 
+                            ? `Scheduled: ${new Date(viewingCampaign.scheduledAt).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}` 
+                            : new Date(viewingCampaign.timestamp).toLocaleDateString()}
+                        </span>
                         <span>•</span>
                         <span className={`uppercase font-bold tracking-wider ${
                           viewingCampaign.status === 'completed' ? 'text-emerald-500' :
                           viewingCampaign.status === 'sending' ? 'text-blue-500' :
-                          viewingCampaign.status === 'paused' ? 'text-amber-500' : 'text-neutral-500'
+                          viewingCampaign.status === 'paused' ? 'text-amber-500' :
+                          (viewingCampaign.scheduledAt && viewingCampaign.status === 'draft') ? 'text-purple-500' : 'text-neutral-500'
                         }`}>
-                          {viewingCampaign.status}
+                          {viewingCampaign.scheduledAt && viewingCampaign.status === 'draft' ? 'SCHEDULED' : viewingCampaign.status}
                         </span>
                       </div>
                     </div>
@@ -705,8 +816,41 @@ export default function Campaigns({
                       </div>
                       <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-3 text-sm">
                         <span className="text-neutral-500 w-16 font-medium shrink-0">To:</span>
-                        <span className="text-white max-w-full overflow-hidden text-ellipsis whitespace-nowrap" title={viewingCampaign.recipients.join(', ')}>
-                          {viewingCampaign.recipients.join(', ')} <span className="text-neutral-500 text-xs">({viewingCampaign.totalRecipients} recipients)</span>
+                        <span className="text-white flex-1 min-w-0">
+                          {showAllRecipients ? (
+                            <div className="space-y-2">
+                              <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-2 bg-neutral-950 border border-neutral-800 rounded-lg custom-scrollbar">
+                                {viewingCampaign.recipients.map((email, idx) => (
+                                  <span key={idx} className="px-2 py-0.5 rounded bg-neutral-800 text-neutral-300 border border-neutral-700/30 text-xs font-mono break-all">
+                                    {email}
+                                  </span>
+                                ))}
+                              </div>
+                              <button
+                                onClick={() => setShowAllRecipients(false)}
+                                className="text-xs text-red-500 hover:text-red-400 font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+                              >
+                                Hide full list ({viewingCampaign.totalRecipients} recipients)
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="flex items-center gap-2 flex-wrap">
+                              <span className="text-white max-w-[140px] xs:max-w-[180px] sm:max-w-md truncate font-mono text-xs inline-block align-middle" title={viewingCampaign.recipients.join(', ')}>
+                                {viewingCampaign.recipients.join(', ')}
+                              </span>
+                              <span className="text-neutral-500 text-xs font-medium">
+                                ({viewingCampaign.totalRecipients} recipient{viewingCampaign.totalRecipients === 1 ? '' : 's'})
+                              </span>
+                              {viewingCampaign.totalRecipients > 1 && (
+                                <button
+                                  onClick={() => setShowAllRecipients(true)}
+                                  className="text-xs text-red-500 hover:text-red-400 font-semibold transition-colors ml-1 cursor-pointer"
+                                >
+                                  Show all
+                                </button>
+                              )}
+                            </span>
+                          )}
                         </span>
                       </div>
                       <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-3 text-sm">

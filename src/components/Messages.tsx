@@ -127,8 +127,11 @@ export default function Messages({ fetchWithAuth, logs = [] }: { fetchWithAuth?:
             </div>
           ) : (
             filteredThreads.map((thread) => (
-              <button
+              <motion.button
                 key={thread.id}
+                initial={{ opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2 }}
                 onClick={() => setActiveThread(thread.id)}
                 className={`w-full p-4 flex flex-col gap-2 transition-all border-b border-neutral-900/50 text-left ${
                   activeThread === thread.id ? 'bg-neutral-900/50 border-r-2 border-r-red-500' : 'hover:bg-neutral-900/30'
@@ -146,7 +149,7 @@ export default function Messages({ fetchWithAuth, logs = [] }: { fetchWithAuth?:
                   <div className="w-1 h-3 bg-red-500/50 rounded-full" />
                   <span className="text-[10px] text-neutral-400 truncate">{thread.campaign}</span>
                 </div>
-              </button>
+              </motion.button>
             ))
           )}
         </div>
@@ -154,101 +157,117 @@ export default function Messages({ fetchWithAuth, logs = [] }: { fetchWithAuth?:
 
       {/* Thread View */}
       <div className={`flex-grow flex flex-col bg-neutral-950 min-h-0 ${!activeThread ? 'hidden md:flex' : 'flex'}`}>
-        {currentThread ? (
-          <div className="flex-grow flex flex-col h-full overflow-hidden">
-            {/* Header */}
-            <div className="p-4 md:p-6 border-b border-neutral-900 flex justify-between items-center bg-neutral-950 shrink-0">
-              <div className="flex items-center gap-3 min-w-0 pr-2">
-                <button 
-                  onClick={() => setActiveThread(null)}
-                  className="md:hidden p-2 bg-neutral-900 hover:bg-neutral-800 rounded-xl text-neutral-400 transition-colors shrink-0"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                </button>
-                <div className="min-w-0">
-                  <h3 className="text-base md:text-lg font-black text-white tracking-tight truncate">{currentThread.recipient}</h3>
-                  <p className="text-[10px] md:text-xs text-neutral-500 flex items-center gap-1 md:gap-2 mt-1 truncate">
-                    <Clock className="w-3 h-3 shrink-0" />
-                    <span className="truncate">Sent via <b>{currentThread.campaign}</b></span>
-                  </p>
-                </div>
-              </div>
-              <div className="flex gap-2 shrink-0">
-                <button className="hidden md:block px-4 py-2 bg-neutral-800 hover:bg-neutral-700 text-white rounded-xl text-xs font-bold transition-all">
-                  VIEW LOGS
-                </button>
-                <button className="px-3 md:px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded-xl text-[10px] md:text-xs font-black transition-all">
-                  REPLY NOW
-                </button>
-              </div>
-            </div>
-
-            {/* Timeline */}
-            <div className="flex-grow overflow-y-auto p-4 md:p-8 space-y-8 md:space-y-12 custom-scrollbar">
-              {/* Sent Section */}
-              <div className="relative pl-6 md:pl-8">
-                <div className="absolute left-0 top-0 bottom-0 w-px bg-neutral-800" />
-                <div className="absolute left-[-4px] top-1 w-2 h-2 rounded-full bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.5)]" />
-                
-                <div className="flex items-center gap-3 mb-3">
-                  <div className="bg-blue-500/10 text-blue-500 p-1.5 rounded-lg">
-                    <Send className="w-4 h-4" />
+        <AnimatePresence mode="wait">
+          {currentThread ? (
+            <motion.div 
+              key={currentThread.id}
+              initial={{ opacity: 0, x: 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -12 }}
+              transition={{ duration: 0.22, ease: 'easeOut' }}
+              className="flex-grow flex flex-col h-full overflow-hidden"
+            >
+              {/* Header */}
+              <div className="p-4 md:p-6 border-b border-neutral-900 flex justify-between items-center bg-neutral-950 shrink-0">
+                <div className="flex items-center gap-3 min-w-0 pr-2">
+                  <button 
+                    onClick={() => setActiveThread(null)}
+                    className="md:hidden p-2 bg-neutral-900 hover:bg-neutral-800 rounded-xl text-neutral-400 transition-colors shrink-0"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <div className="min-w-0">
+                    <h3 className="text-base md:text-lg font-black text-white tracking-tight truncate">{currentThread.recipient}</h3>
+                    <p className="text-[10px] md:text-xs text-neutral-500 flex items-center gap-1 md:gap-2 mt-1 truncate">
+                      <Clock className="w-3 h-3 shrink-0" />
+                      <span className="truncate">Sent via <b>{currentThread.campaign}</b></span>
+                    </p>
                   </div>
-                  <span className="text-[10px] uppercase font-black tracking-widest text-neutral-500">Outreach Sent</span>
-                  <span className="text-[10px] font-mono text-neutral-700">{currentThread.sentAt}</span>
                 </div>
-                
-                <div className="bg-neutral-900/50 border border-neutral-800 rounded-2xl p-4 md:p-5 max-w-full md:max-w-2xl break-words overflow-hidden">
-                  <h4 className="text-[11px] md:text-xs font-bold text-neutral-300 mb-2 truncate">Subject: {currentThread.subject}</h4>
-                  <p className="text-[11px] md:text-sm text-neutral-500 whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto custom-scrollbar pr-2">{currentThread.outbound}</p>
+                <div className="flex gap-2 shrink-0">
+                  <button className="hidden md:block px-4 py-2 bg-neutral-800 hover:bg-neutral-700 text-white rounded-xl text-xs font-bold transition-all">
+                    VIEW LOGS
+                  </button>
+                  <button className="px-3 md:px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded-xl text-[10px] md:text-xs font-black transition-all">
+                    REPLY NOW
+                  </button>
                 </div>
               </div>
 
-              {/* Inbound Reply */}
-              {currentThread.inbound ? (
+              {/* Timeline */}
+              <div className="flex-grow overflow-y-auto p-4 md:p-8 space-y-8 md:space-y-12 custom-scrollbar">
+                {/* Sent Section */}
                 <div className="relative pl-6 md:pl-8">
-                  <div className="absolute left-0 top-0 bottom-[-40px] w-px bg-neutral-800" />
-                  <div className="absolute left-[-4px] top-1 w-2 h-2 rounded-full bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.5)]" />
+                  <div className="absolute left-0 top-0 bottom-0 w-px bg-neutral-800" />
+                  <div className="absolute left-[-4px] top-1 w-2 h-2 rounded-full bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.5)]" />
                   
                   <div className="flex items-center gap-3 mb-3">
-                    <div className="bg-green-500/10 text-green-500 p-1.5 rounded-lg">
-                      <MessageSquare className="w-4 h-4" />
+                    <div className="bg-blue-500/10 text-blue-500 p-1.5 rounded-lg">
+                      <Send className="w-4 h-4" />
                     </div>
-                    <span className="text-[10px] uppercase font-black tracking-widest text-neutral-500">Contact Replied</span>
-                    <span className="text-[10px] font-mono text-neutral-700">{currentThread.repliedAt}</span>
+                    <span className="text-[10px] uppercase font-black tracking-widest text-neutral-500">Outreach Sent</span>
+                    <span className="text-[10px] font-mono text-neutral-700">{currentThread.sentAt}</span>
                   </div>
                   
-                  <div className="bg-white/5 border-l-4 border-l-green-500 rounded-r-2xl rounded-bl-2xl p-4 md:p-6 max-w-full md:max-w-2xl shadow-xl shadow-green-950/10 break-words overflow-hidden">
-                    <p className="text-[11px] md:text-sm text-white leading-relaxed font-medium whitespace-pre-wrap max-h-96 overflow-y-auto custom-scrollbar pr-2">{currentThread.inbound}</p>
-                    <div className="mt-4 pt-4 border-t border-white/5 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <CheckCheck className="w-4 h-4 text-green-500" />
-                        <span className="text-[10px] text-green-500 uppercase font-black truncate">Captured via SMTP</span>
+                  <div className="bg-neutral-900/50 border border-neutral-800 rounded-2xl p-4 md:p-5 max-w-full md:max-w-2xl break-words overflow-hidden">
+                    <h4 className="text-[11px] md:text-xs font-bold text-neutral-300 mb-2 truncate">Subject: {currentThread.subject}</h4>
+                    <p className="text-[11px] md:text-sm text-neutral-500 whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto custom-scrollbar pr-2">{currentThread.outbound}</p>
+                  </div>
+                </div>
+
+                {/* Inbound Reply */}
+                {currentThread.inbound ? (
+                  <div className="relative pl-6 md:pl-8">
+                    <div className="absolute left-0 top-0 bottom-[-40px] w-px bg-neutral-800" />
+                    <div className="absolute left-[-4px] top-1 w-2 h-2 rounded-full bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.5)]" />
+                    
+                    <div className="flex items-center gap-3 mb-3">
+                      <div className="bg-green-500/10 text-green-500 p-1.5 rounded-lg">
+                        <MessageSquare className="w-4 h-4" />
+                      </div>
+                      <span className="text-[10px] uppercase font-black tracking-widest text-neutral-500">Contact Replied</span>
+                      <span className="text-[10px] font-mono text-neutral-700">{currentThread.repliedAt}</span>
+                    </div>
+                    
+                    <div className="bg-white/5 border-l-4 border-l-green-500 rounded-r-2xl rounded-bl-2xl p-4 md:p-6 max-w-full md:max-w-2xl shadow-xl shadow-green-950/10 break-words overflow-hidden">
+                      <p className="text-[11px] md:text-sm text-white leading-relaxed font-medium whitespace-pre-wrap max-h-96 overflow-y-auto custom-scrollbar pr-2">{currentThread.inbound}</p>
+                      <div className="mt-4 pt-4 border-t border-white/5 flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <CheckCheck className="w-4 h-4 text-green-500" />
+                          <span className="text-[10px] text-green-500 uppercase font-black truncate">Captured via SMTP</span>
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              ) : (
-                <div className="relative pl-6 md:pl-8 pb-8">
-                  <div className="absolute left-0 top-0 bottom-0 w-px bg-dashed border-l border-neutral-800" />
-                  <div className="flex flex-col items-center justify-center p-8 md:p-12 bg-neutral-900/20 border border-dashed border-neutral-800 rounded-3xl max-w-full md:max-w-2xl text-center">
-                    <Clock className="w-8 h-8 text-neutral-800 mb-3" />
-                    <span className="text-xs md:text-sm font-bold text-neutral-700">WAITING FOR RESPONSE</span>
-                    <p className="text-[9px] md:text-[10px] text-neutral-600 mt-1 uppercase tracking-widest">No reply detected in system logs yet</p>
+                ) : (
+                  <div className="relative pl-6 md:pl-8 pb-8">
+                    <div className="absolute left-0 top-0 bottom-0 w-px bg-dashed border-l border-neutral-800" />
+                    <div className="flex flex-col items-center justify-center p-8 md:p-12 bg-neutral-900/20 border border-dashed border-neutral-800 rounded-3xl max-w-full md:max-w-2xl text-center">
+                      <Clock className="w-8 h-8 text-neutral-800 mb-3" />
+                      <span className="text-xs md:text-sm font-bold text-neutral-700">WAITING FOR RESPONSE</span>
+                      <p className="text-[9px] md:text-[10px] text-neutral-600 mt-1 uppercase tracking-widest">No reply detected in system logs yet</p>
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="flex-grow flex flex-col items-center justify-center text-center p-12">
-            <div className="w-20 h-20 bg-neutral-900 border border-neutral-800 rounded-3xl flex items-center justify-center mb-6">
-              <History className="w-8 h-8 text-neutral-700" />
-            </div>
-            <h3 className="text-xl font-black text-white tracking-tight">Select a thread</h3>
-            <p className="text-neutral-500 text-sm max-w-xs mt-2">Track real-time responses to your automated outreach campaigns.</p>
-          </div>
-        )}
+                )}
+              </div>
+            </motion.div>
+          ) : (
+            <motion.div 
+              key="empty-thread"
+              initial={{ opacity: 0, scale: 0.98 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              className="flex-grow flex flex-col items-center justify-center text-center p-12"
+            >
+              <div className="w-20 h-20 bg-neutral-900 border border-neutral-800 rounded-3xl flex items-center justify-center mb-6">
+                <History className="w-8 h-8 text-neutral-700" />
+              </div>
+              <h3 className="text-xl font-black text-white tracking-tight">Select a thread</h3>
+              <p className="text-neutral-500 text-sm max-w-xs mt-2">Track real-time responses to your automated outreach campaigns.</p>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

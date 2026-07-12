@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
     sent_count INTEGER DEFAULT 0,
     total_recipients INTEGER DEFAULT 0,
     template_id TEXT,
+    "scheduledAt" TIMESTAMPTZ,
     timestamp TIMESTAMPTZ DEFAULT now()
 );
 

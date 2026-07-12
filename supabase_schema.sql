@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS public.campaigns (
     "clickRate" NUMERIC DEFAULT 0,
     "sentCount" INTEGER DEFAULT 0,
     "totalRecipients" INTEGER DEFAULT 0,
+    "scheduledAt" TIMESTAMPTZ,
     timestamp TIMESTAMPTZ DEFAULT NOW()
 );
 

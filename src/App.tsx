@@ -260,6 +260,150 @@ export default function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [isLogoActive, setIsLogoActive] = useState(false);
 
+  const processingScheduledCampaignsRef = React.useRef<Set<string>>(new Set());
+
+  // Background processing of scheduled campaigns
+  useEffect(() => {
+    if (isAuthenticated !== true) return;
+    
+    const interval = setInterval(async () => {
+      const now = new Date();
+      const scheduledCampaigns = campaigns.filter(camp => 
+        camp.status === 'draft' && 
+        camp.scheduledAt && 
+        new Date(camp.scheduledAt) <= now &&
+        !processingScheduledCampaignsRef.current.has(camp.id)
+      );
+
+      if (scheduledCampaigns.length === 0) return;
+
+      for (const campaign of scheduledCampaigns) {
+        // Mark it as processing
+        processingScheduledCampaignsRef.current.add(campaign.id);
+        
+        // Change status to 'sending' in both local state and cloud DB
+        await handleUpdateCampaignProgress(campaign.id, 0, 'sending');
+        addToast(`Scheduled campaign "${campaign.name}" has started sending!`, 'success');
+
+        // Trigger asynchronous sending
+        (async () => {
+          try {
+            const recipients = campaign.recipients || [];
+            let simulationIndex = 0;
+
+            for (let i = 0; i < recipients.length; i++) {
+              const currentRecipient = recipients[i];
+              let isSuccess = false;
+              let errorMsg: string | undefined;
+
+              try {
+                // Determine active template or body content
+                let emailSubject = campaign.subject;
+                let emailBody = "";
+                const matchedTemplate = templates.find(t => t.id === campaign.templateId);
+                if (matchedTemplate) {
+                  emailSubject = matchedTemplate.subject;
+                  emailBody = matchedTemplate.body;
+                } else {
+                  // Fallback or draft
+                  emailBody = "This is a scheduled outreach email from CampSec.";
+                }
+
+                const payload = {
+                  to: currentRecipient,
+                  subject: emailSubject,
+                  body: emailBody.replace('{name}', currentRecipient.split('@')[0]),
+                  smtpPort: smtpSettings?.port || 587,
+                  smtpHost: smtpSettings?.host || 'smtp.gmail.com',
+                  smtpUser: smtpSettings?.gmailAddress,
+                  smtpPass: smtpSettings?.appPassword,
+                  senderName: smtpSettings?.senderName || 'CampSec Admin'
+                };
+
+                const res = await fetch('/api/send-email', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(payload)
+                });
+
+                const data = await res.json();
+                if (res.ok && data.status === 'ok') {
+                  isSuccess = true;
+                } else {
+                  errorMsg = data.error || 'SMTP Error';
+                }
+              } catch (err: any) {
+                errorMsg = err.message || 'Network error';
+              }
+
+              const singleLog: SendLog = {
+                id: `log-${Date.now()}-${i}`,
+                recipient: currentRecipient,
+                subject: campaign.subject,
+                campaignName: campaign.name,
+                status: isSuccess ? 'success' : 'failed',
+                error: errorMsg,
+                timestamp: new Date().toISOString()
+              };
+
+              // Append to logs globally
+              await handleAddSendLogs([singleLog]);
+
+              // Update progress
+              simulationIndex = i + 1;
+              await handleUpdateCampaignProgress(
+                campaign.id,
+                simulationIndex,
+                simulationIndex >= recipients.length ? 'completed' : 'sending'
+              );
+
+              // Small delay between sends
+              await new Promise(resolve => setTimeout(resolve, 800));
+            }
+
+            // Finished sending
+            addToast(`Scheduled campaign "${campaign.name}" dispatched successfully!`, 'success');
+            
+            // Add notification
+            const notifId = 'notif_' + Math.floor(Math.random() * 1000000);
+            const successNotif: AppNotification = {
+              id: notifId,
+              title: `Campaign Dispatched`,
+              message: `Scheduled campaign "${campaign.name}" has been successfully sent to ${recipients.length} recipients.`,
+              type: 'success',
+              isRead: false,
+              recipientEmail: smtpSettings.gmailAddress,
+              timestamp: new Date().toISOString()
+            };
+            setNotifications(prev => [successNotif, ...prev]);
+            
+            if (userRole !== 'user') {
+              try {
+                await supabase.from('notifications').insert({
+                  id: successNotif.id,
+                  title: successNotif.title,
+                  message: successNotif.message,
+                  type: successNotif.type,
+                  isRead: successNotif.isRead,
+                  recipientEmail: successNotif.recipientEmail,
+                  timestamp: successNotif.timestamp
+                });
+              } catch (e) {
+                console.log('Failed to save dispatch notification to DB:', e);
+              }
+            }
+          } catch (err) {
+            console.error('Error dispatching scheduled campaign:', err);
+          } finally {
+            processingScheduledCampaignsRef.current.delete(campaign.id);
+          }
+        })();
+      }
+    }, 5000);
+
+    return () => clearInterval(interval);
+  }, [campaigns, isAuthenticated, templates, smtpSettings, userRole]);
+
   useEffect(() => {
     const handleLanded = () => {
       setIsLogoActive(true);
@@ -1594,6 +1738,7 @@ export default function App() {
                     {activeTab === 'logs' && userRole === 'admin' && (
                       <OutreachLogs 
                         logs={logs.filter(log => !isMXVerificationLog(log))} 
+                        campaigns={campaigns}
                         onClearLogs={handleClearLogs} 
                         onRefreshLogs={handleRefreshLogs}
                         addToast={addToast}

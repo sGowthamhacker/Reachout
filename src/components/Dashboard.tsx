@@ -27,6 +27,7 @@ interface DashboardProps {
 export default function Dashboard({ campaigns, logs, setActiveTab, setSelectedCampaignId }: DashboardProps) {
   // 1. Calculate live statistics
   const totalCampaigns = campaigns.length;
+  const pendingScheduledCount = campaigns.filter(c => c.status === 'draft' && c.scheduledAt).length;
 
   // Calculate weighted average open rate for campaigns that have recipients
   const campaignsWithSent = campaigns.filter(c => c.sentCount > 0);
@@ -78,7 +79,7 @@ export default function Dashboard({ campaigns, logs, setActiveTab, setSelectedCa
       opacity: 1, 
       y: 0, 
       filter: 'blur(0px)',
-      transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1] } 
+      transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1] as any } 
     }
   };
 
@@ -91,7 +92,7 @@ export default function Dashboard({ campaigns, logs, setActiveTab, setSelectedCa
       animate="visible"
     >
       {/* Dynamic Grid of Stat Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6">
         
         {/* Total Campaigns */}
         <motion.div variants={itemVariants}
@@ -112,6 +113,28 @@ export default function Dashboard({ campaigns, logs, setActiveTab, setSelectedCa
               {campaigns.filter(c => c.status === 'sending').length} Active
             </span>
             <span>currently sending live</span>
+          </div>
+        </motion.div>
+
+        {/* Scheduled / Pending Campaigns */}
+        <motion.div variants={itemVariants}
+          id="stat-pending-scheduled"
+          className="bg-neutral-900 border border-neutral-800 rounded-xl p-5 flex flex-col justify-between hover:border-neutral-700 transition duration-200"
+        >
+          <div className="flex justify-between items-start">
+            <div>
+              <p className="text-neutral-400 font-medium text-sm">Scheduled Queue</p>
+              <h3 className="text-3xl font-bold text-white tracking-tight mt-2">{pendingScheduledCount}</h3>
+            </div>
+            <div className="w-8 h-8 rounded-lg bg-neutral-900/50 flex items-center justify-center text-purple-400 border border-purple-500/20">
+              <Clock className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-4 flex items-center gap-1.5 text-xs text-neutral-400">
+            <span className="text-purple-400 font-semibold">
+              Pending
+            </span>
+            <span>scheduled for automated dispatch</span>
           </div>
         </motion.div>
 

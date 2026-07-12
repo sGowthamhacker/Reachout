@@ -39,6 +39,7 @@ export interface Campaign {
   sentCount: number;
   totalRecipients: number;
   timestamp: string;
+  scheduledAt?: string;
 }
 
 export interface SendLog {

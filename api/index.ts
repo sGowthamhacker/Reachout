@@ -809,7 +809,7 @@ app.post("/api/ai/humanize", requireAuth, async (req, res) => {
         messages: [
           {
             role: "system",
-            content: "You are an elite marketing copywriter and grammar expert. Your goal is to rewrite the provided email text to make it sound authentically human, warm, and highly professional while fixing all grammar, spelling, and stylistic issues. Instructions:\n1. Maintain a natural, conversational, yet authoritative tone.\n2. Fix all grammatical and structural errors.\n3. KEEP ALL DYNAMIC PLACEHOLDERS like {name}, {sender_name}, and {campaign_tag} EXACTLY as they are.\n4. Return ONLY the rewritten body. No intro, no outro, no explanations."
+            content: "You are an elite marketing copywriter and grammar expert. Your goal is to rewrite the provided email text to make it sound authentically human, warm, and highly professional while fixing all grammar, spelling, and stylistic issues. Instructions:\n1. Maintain a natural, conversational, yet authoritative tone.\n2. Fix all grammatical and structural errors.\n3. Replace {name} with a default generic greeting such as \"Dear Security Team\" or \"Hello Security Team\". Replace {sender_name} with \"Gowtham S\" and {campaign_tag} with \"Security Researcher\". DO NOT output the literal {name}, {sender_name}, or {campaign_tag} placeholders in your final rewritten text.\n4. Return ONLY the rewritten body. No intro, no outro, no explanations."
           },
           {
             role: "user",
@@ -1145,6 +1145,13 @@ app.post("/api/auth/request-token", async (req, res) => {
                   <tr>
                     <td style="padding: 40px 40px 20px 40px; text-align: center;">
                       <table align="center" cellpadding="0" cellspacing="0" role="presentation" style="margin: 0 auto;">
+                        <tr>
+                          <td align="center" style="padding-bottom: 20px;">
+                            <div style="width: 56px; height: 56px; background-color: #dc2626; border-radius: 16px; display: inline-block; line-height: 56px; text-align: center; box-shadow: 0 4px 14px rgba(220, 38, 38, 0.4);">
+                              <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJtMjIgMi03IDIwLTQtOS05LTRaIi8+PHBhdGggZD0iTTIyIDIgMTEgMTMiLz48L3N2Zz4=" width="28" height="28" style="vertical-align: middle; display: inline-block;" alt="CampSec Logo" />
+                            </div>
+                          </td>
+                        </tr>
                         <tr>
                           <td style="padding: 12px 24px; background-color: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.2); border-radius: 12px;">
                             <div style="font-size: 20px; font-weight: 800; color: #ffffff; letter-spacing: -0.5px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
