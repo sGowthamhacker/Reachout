@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MessageSquare, X, Send, Bot, User, Loader2, Sparkles, Maximize2, Minimize2, Trash2 } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import { MessageSquare, X, Send, Bot, User, Loader2, Sparkles, Maximize2, Minimize2, Trash2, ArrowRight, Lock } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface Message {
@@ -12,6 +13,9 @@ interface AIChatAssistantProps {
   fetchWithAuth: (url: string, options?: RequestInit) => Promise<Response>;
   theme?: 'dark' | 'light';
   addToast?: (message: string, type: 'success' | 'error') => void;
+  onForwardToComposeBody?: (body: string) => void;
+  isConnected?: boolean;
+  userRole?: string;
 }
 
 function PremiumPlaneIcon({ className = "w-6 h-6", glow = false, colorMode = "currentColor" }: { className?: string; glow?: boolean; colorMode?: "currentColor" | "gradient" }) {
@@ -77,7 +81,8 @@ const createInitialMessage = (): Message => ({
   content: 'Hi! How can I help you with your email campaigns today?' 
 });
 
-export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToast }: AIChatAssistantProps) {
+export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToast, onForwardToComposeBody, isConnected = false, userRole = 'admin' }: AIChatAssistantProps) {
+  const isChatLocked = userRole === 'user' && !isConnected;
   const [isOpen, setIsOpen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
   const [messages, setMessages] = useState<Message[]>([createInitialMessage()]);
@@ -89,6 +94,128 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToas
   const [hasNewBadge, setHasNewBadge] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const sendingRef = useRef(false);
+
+  // Draggable states for Launcher and Panel
+  const [windowWidth, setWindowWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1024);
+
+  useEffect(() => {
+    const handleResize = () => {
+      const w = window.innerWidth;
+      setWindowWidth(w);
+      if (w < 640) {
+        setLauncherOffset({ x: 0, y: 0 });
+        setPanelOffset({ x: 0, y: 0 });
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const isMobile = windowWidth < 640;
+
+  const [launcherOffset, setLauncherOffset] = useState({ x: 0, y: 0 });
+  const [isDraggingLauncher, setIsDraggingLauncher] = useState(false);
+  const dragStartLauncher = useRef({ x: 0, y: 0 });
+  const currentOffsetLauncher = useRef({ x: 0, y: 0 });
+  const dragTotalDistanceLauncher = useRef(0);
+
+  const [panelOffset, setPanelOffset] = useState({ x: 0, y: 0 });
+  const [isDraggingPanel, setIsDraggingPanel] = useState(false);
+  const dragStartPanel = useRef({ x: 0, y: 0 });
+  const currentOffsetPanel = useRef({ x: 0, y: 0 });
+
+  const handlePointerDownLauncher = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return; // Left click only
+    e.preventDefault();
+    
+    dragStartLauncher.current = { x: e.clientX, y: e.clientY };
+    currentOffsetLauncher.current = { ...launcherOffset };
+    setIsDraggingLauncher(true);
+    dragTotalDistanceLauncher.current = 0;
+    
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMoveLauncher = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!isDraggingLauncher) return;
+    e.preventDefault();
+    
+    const dx = e.clientX - dragStartLauncher.current.x;
+    const dy = e.clientY - dragStartLauncher.current.y;
+    
+    dragTotalDistanceLauncher.current = Math.sqrt(dx * dx + dy * dy);
+    
+    const newX = currentOffsetLauncher.current.x + dx;
+    const newY = currentOffsetLauncher.current.y + dy;
+    
+    // Bounds: Launcher is 56px wide. Starts at bottom-right (bottom-6, right-6).
+    const minX = -window.innerWidth + 80;
+    const maxX = 24;
+    const minY = -window.innerHeight + 80;
+    const maxY = 24;
+    
+    setLauncherOffset({
+      x: Math.max(minX, Math.min(maxX, newX)),
+      y: Math.max(minY, Math.min(maxY, newY))
+    });
+  };
+
+  const handlePointerUpLauncher = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!isDraggingLauncher) return;
+    setIsDraggingLauncher(false);
+    e.currentTarget.releasePointerCapture(e.pointerId);
+    
+    // Tap/Click threshold
+    if (dragTotalDistanceLauncher.current < 5) {
+      handleOpenChat();
+    }
+  };
+
+  const handlePointerDownPanel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isMobile || e.button !== 0 || isMaximized) return; // Left click only, not maximized, not mobile
+    
+    const target = e.target as HTMLElement;
+    if (target.closest('button') || target.closest('input') || target.closest('textarea') || target.closest('a')) {
+      return;
+    }
+    
+    e.preventDefault();
+    
+    dragStartPanel.current = { x: e.clientX, y: e.clientY };
+    currentOffsetPanel.current = { ...panelOffset };
+    setIsDraggingPanel(true);
+    
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMovePanel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isMobile || !isDraggingPanel) return;
+    e.preventDefault();
+    
+    const dx = e.clientX - dragStartPanel.current.x;
+    const dy = e.clientY - dragStartPanel.current.y;
+    
+    const newX = currentOffsetPanel.current.x + dx;
+    const newY = currentOffsetPanel.current.y + dy;
+    
+    // Bounds for panel (420px width on desktop)
+    const minX = -window.innerWidth + 400;
+    const maxX = 24;
+    const minY = -window.innerHeight + 550;
+    const maxY = 24;
+    
+    setPanelOffset({
+      x: Math.max(minX, Math.min(maxX, newX)),
+      y: Math.max(minY, Math.min(maxY, newY))
+    });
+  };
+
+  const handlePointerUpPanel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isMobile) return;
+    if (!isDraggingPanel) return;
+    setIsDraggingPanel(false);
+    e.currentTarget.releasePointerCapture(e.pointerId);
+  };
 
   const isLight = theme === 'light';
 
@@ -240,18 +367,28 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToas
               times: [0, 0.2, 0.6, 1],
               ease: "easeInOut"
             } : { 
-              type: 'spring', 
-              stiffness: 220, 
-              damping: 18 
+              default: { type: 'spring', stiffness: 220, damping: 18 },
+              x: { type: 'tween', duration: 0 },
+              y: { type: 'tween', duration: 0 }
             }}
-            onClick={handleOpenChat}
+            whileHover={isDraggingLauncher ? undefined : { scale: 1.06 }}
+            whileTap={isDraggingLauncher ? undefined : { scale: 0.95 }}
+            onPointerDown={handlePointerDownLauncher}
+            onPointerMove={handlePointerMoveLauncher}
+            onPointerUp={handlePointerUpLauncher}
             disabled={isLaunching}
-            className={`fixed bottom-6 right-6 p-4 rounded-full shadow-2xl flex items-center justify-center z-50 transition-all focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 group hover:scale-[1.06] active:scale-[0.95] ${
+            style={{
+              x: launcherOffset.x,
+              y: launcherOffset.y,
+              touchAction: 'none',
+              cursor: isDraggingLauncher ? 'grabbing' : 'grab'
+            }}
+            className={`fixed bottom-6 right-6 p-4 rounded-full shadow-2xl flex items-center justify-center z-50 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 select-none group ${
               isLight 
                 ? 'bg-red-650 text-white shadow-red-600/20 focus:ring-offset-white' 
-                : 'bg-red-600 text-white shadow-black focus:ring-offset-neutral-900'
+                 : 'bg-red-600 text-white shadow-black focus:ring-offset-neutral-900'
             }`}
-            title="CampSec AI Co-pilot"
+            title="CampSec AI Co-pilot (Drag to move)"
           >
             <motion.div
               animate={isLaunching ? {
@@ -273,9 +410,11 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToas
                 duration: 3, 
                 ease: "easeInOut" 
               }}
-              className="flex items-center justify-center"
+              className="flex items-center justify-center pointer-events-none"
             >
-              <PremiumPlaneIcon className="w-6 h-6 -rotate-12 group-hover:translate-x-1.5 group-hover:-translate-y-1.5 group-hover:scale-110" />
+              <PremiumPlaneIcon className={`w-6 h-6 -rotate-12 transition-transform duration-200 ${
+                isDraggingLauncher ? '' : 'group-hover:translate-x-1.5 group-hover:-translate-y-1.5 group-hover:scale-110'
+              }`} />
             </motion.div>
           </motion.button>
         )}
@@ -288,21 +427,38 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToas
             initial={{ opacity: 0, y: 80, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 80, scale: 0.94 }}
-            transition={{ type: 'spring', stiffness: 180, damping: 22 }}
-            className={`fixed bottom-0 right-0 sm:bottom-6 sm:right-6 border rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden z-[100] transition-all duration-300 ease-out ${
+            transition={{
+              default: { type: 'spring', stiffness: 180, damping: 22 },
+              x: { type: 'tween', duration: 0 },
+              y: { type: 'tween', duration: 0 }
+            }}
+            style={{
+              x: isMaximized ? 0 : panelOffset.x,
+              y: isMaximized ? 0 : panelOffset.y,
+              touchAction: 'none'
+            }}
+            className={`fixed bottom-0 right-0 sm:bottom-6 sm:right-6 border rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden z-[100] ${
               isLight 
                 ? 'bg-white border-slate-200 shadow-slate-200/50 text-slate-800' 
                 : 'bg-neutral-950 border-neutral-800 shadow-black text-neutral-200'
             } ${
               isMaximized 
-                ? "w-full h-full sm:h-[750px] sm:w-[860px] sm:max-w-[95vw] sm:max-h-[85vh]" 
+                ? "w-full h-full sm:h-[750px] sm:w-[860px] sm:max-w-[95vw] sm:max-h-[85vh] transition-all duration-300 ease-out" 
                 : "w-full sm:w-[420px] h-[85vh] sm:h-[600px]"
             }`}
           >
-            {/* Header */}
-            <div className={`p-4 border-b flex justify-between items-center shrink-0 ${
-              isLight ? 'bg-slate-50 border-slate-200' : 'bg-neutral-900 border-neutral-800'
-            }`}>
+            {/* Header - Drag Handle */}
+            <div 
+              onPointerDown={handlePointerDownPanel}
+              onPointerMove={handlePointerMovePanel}
+              onPointerUp={handlePointerUpPanel}
+              className={`p-4 border-b flex justify-between items-center shrink-0 select-none ${
+                isMaximized ? '' : 'cursor-grab active:cursor-grabbing'
+              } ${
+                isLight ? 'bg-slate-50 border-slate-200' : 'bg-neutral-900 border-neutral-800'
+              }`}
+              title={isMaximized ? undefined : "Drag to move assistant"}
+            >
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-red-650 flex items-center justify-center text-white shadow-sm overflow-hidden relative border border-red-700/25">
                   <PremiumPlaneIcon className="w-5 h-5 -rotate-12 text-white" />
@@ -366,8 +522,27 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToas
               <div className={`flex-1 flex flex-col overflow-hidden min-h-0 bg-gradient-to-b ${
                 isLight ? 'from-white to-slate-50' : 'from-neutral-950 to-neutral-900'
               }`}>
-                {/* Chat Area */}
-                <div className="flex-1 overflow-y-auto p-4 space-y-4 scrollbar-none scroll-smooth">
+                {isChatLocked ? (
+                  <div className="flex-1 flex flex-col items-center justify-center p-6 text-center" id="ai-chat-lock-screen">
+                    <div className="w-16 h-16 bg-red-500/10 text-red-500 rounded-2xl flex items-center justify-center border border-red-500/20 mb-6 shadow-lg shadow-red-500/5 animate-pulse">
+                      <Lock className="w-8 h-8" />
+                    </div>
+                    <h4 className={`text-base font-bold tracking-tight ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      SMTP Handshake Required
+                    </h4>
+                    <p className={`text-xs mt-2 max-w-sm leading-relaxed ${isLight ? 'text-slate-500' : 'text-neutral-400'}`}>
+                      To unlock the CampSec AI Campaign Coach, please complete your SMTP Configuration and verify the connection handshake first.
+                    </p>
+                    <div className="mt-6">
+                      <span className="text-[10px] font-mono bg-red-500/10 text-red-500 border border-red-500/20 px-2 py-1 rounded">
+                        SMTP CONNECTION HANDSHAKE REQUIRED
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {/* Chat Area */}
+                    <div className="flex-1 overflow-y-auto p-4 space-y-4 scrollbar-none scroll-smooth">
                   <div className="space-y-4">
                     <AnimatePresence initial={false}>
                       {messages.map((msg) => (
@@ -383,7 +558,7 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToas
                             damping: 24, 
                             opacity: { duration: 0.25 } 
                           }}
-                          className={`flex items-start gap-2.5 max-w-[88%] ${msg.role === 'user' ? 'ml-auto flex-row-reverse' : ''}`}
+                          className={`group relative flex items-start gap-2.5 max-w-[88%] ${msg.role === 'user' ? 'ml-auto flex-row-reverse' : ''}`}
                         >
                           <div className={`shrink-0 p-1.5 rounded-xl border ${
                             msg.role === 'user' 
@@ -392,15 +567,50 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToas
                           }`}>
                             {msg.role === 'user' ? <User className="w-3.5 h-3.5" /> : <PremiumPlaneIcon className="w-3.5 h-3.5 -rotate-12 text-white" />}
                           </div>
-                          <div className={`p-3.5 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap ${
+                          <div className={`p-3.5 rounded-2xl text-sm leading-relaxed break-words overflow-hidden group/bubble relative ${
                             msg.role === 'user' 
-                              ? 'bg-emerald-600 text-white rounded-tr-none shadow-md shadow-emerald-500/10 font-medium' 
+                              ? 'bg-emerald-600 text-white rounded-tr-none shadow-md shadow-emerald-500/10 font-medium whitespace-pre-wrap' 
                               : (isLight 
                                   ? 'bg-white text-slate-800 border border-slate-200 shadow-sm' 
                                   : 'bg-neutral-900/95 text-neutral-200 border border-neutral-800 rounded-tl-none')
                           }`}>
-                            {/* Wrap with span to align with index.css specificity rules */}
-                            <span>{msg.content}</span>
+                            {msg.role === 'assistant' ? (
+                               <div className="markdown-content">
+                                 <ReactMarkdown>{msg.content}</ReactMarkdown>
+                               </div>
+                            ) : (
+                               <span>{msg.content}</span>
+                            )}
+
+                            {msg.role === 'assistant' && msg.content.includes('```') && (
+                              <div className="mt-3 pt-3 border-t border-slate-100 dark:border-neutral-800 flex justify-end">
+                                <button
+                                  onClick={() => {
+                                    const templateMatch = msg.content.match(/```(?:\w+)?\s*\n?([\s\S]*?)```/);
+                                    let contentToForward = templateMatch ? templateMatch[1].trim() : msg.content;
+                                    
+                                    contentToForward = contentToForward
+                                      .replace(/^(?:email-template|markdown|text|email|template)\b\s*/i, '')
+                                      .replace(/^#+\s+/gm, '')
+                                      .replace(/\*\*/g, '')
+                                      .replace(/__/g, '')
+                                      .replace(/\[\s*email-template\s*\]/i, '')
+                                      .replace(/^Subject:\s*/i, 'Subject: ')
+                                      .trim();
+
+                                    onForwardToComposeBody?.(contentToForward);
+                                  }}
+                                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold tracking-wider transition-all shadow-sm border ${
+                                    isLight 
+                                      ? 'bg-slate-50 hover:bg-red-50 text-slate-500 hover:text-red-600 border-slate-200' 
+                                      : 'bg-neutral-800 hover:bg-red-500/10 text-neutral-400 hover:text-red-400 border-neutral-700'
+                                  }`}
+                                >
+                                  <PremiumPlaneIcon className="w-3.5 h-3.5" />
+                                  FORWARD TO COMPOSE
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </motion.div>
                       ))}
@@ -498,6 +708,8 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToas
                     <span>Press escape to close</span>
                   </div>
                 </div>
+                  </>
+                )}
               </div>
 
             </div>

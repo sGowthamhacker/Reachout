@@ -42,6 +42,7 @@ interface ComposeProps {
   onSaveCampaign: (campaign: Campaign) => void;
   onAddSendLogs: (logs: SendLog[]) => void;
   onUpdateCampaignProgress: (campaignId: string, sentCount: number, status: 'sending' | 'completed' | 'paused') => void;
+  onStartCampaignSend: (campaign: Campaign) => void;
   senderName: string;
   smtpSettings?: SMTPSettings;
   addToast: (message: string, type: 'success' | 'error') => void;
@@ -59,6 +60,10 @@ interface ComposeProps {
   }) => void;
   prefillEmails?: string[];
   onClearPrefill?: () => void;
+  prefillBody?: string;
+  onClearPrefillBody?: () => void;
+  userRole?: string;
+  logs?: SendLog[];
 }
 
 export default function Compose({ 
@@ -66,6 +71,7 @@ export default function Compose({
   onSaveCampaign, 
   onAddSendLogs, 
   onUpdateCampaignProgress,
+  onStartCampaignSend,
   senderName,
   smtpSettings,
   addToast,
@@ -76,7 +82,11 @@ export default function Compose({
   onRenameTag,
   showConfirm,
   prefillEmails,
-  onClearPrefill
+  onClearPrefill,
+  prefillBody,
+  onClearPrefillBody,
+  userRole = 'admin',
+  logs = []
 }: ComposeProps) {
   // Initial states from localStorage
   const initFromStorage = <T,>(key: string, defaultVal: T): T => {
@@ -96,6 +106,10 @@ export default function Compose({
   const [scheduledDate, setScheduledDate] = useState(() => initFromStorage('scheduledDate', ''));
   const [selectedTag, setSelectedTag] = useState<CampaignTag>(campaignTags[0] || '');
   const [selectedTemplateId, setSelectedTemplateId] = useState(() => initFromStorage('selectedTemplateId', ''));
+
+  const sentTodayCount = logs.filter(log => {
+    return log.timestamp && new Date(log.timestamp).toDateString() === new Date().toDateString() && log.status === 'success';
+  }).length;
 
   // Separate Date & Time picker state and references
   const [isTimePickerOpen, setIsTimePickerOpen] = useState(false);
@@ -286,6 +300,13 @@ export default function Compose({
     }
   }, [prefillEmails, onClearPrefill]);
 
+  useEffect(() => {
+    if (prefillBody) {
+      setBody(prev => prev + (prev ? '\n\n' : '') + prefillBody);
+      onClearPrefillBody?.();
+    }
+  }, [prefillBody, onClearPrefillBody]);
+
   const [isHumanizing, setIsHumanizing] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [showManageTags, setShowManageTags] = useState(false);
@@ -384,88 +405,6 @@ export default function Compose({
   const [isDraftSaving, setIsDraftSaving] = useState(false);
   const [showDraftFeedback, setShowDraftFeedback] = useState(false);
 
-  // Active Sending state
-  const [isSendingActive, setIsSendingActive] = useState(false);
-  const [simulationIndex, setSimulationIndex] = useState(0);
-  const [simulationLogs, setSimulationLogs] = useState<SendLog[]>([]);
-  const [simulationCampaignId, setSimulationCampaignId] = useState('');
-  const [simulationFinished, setSimulationFinished] = useState(false);
-  const isProcessingRef = useRef<number | null>(null);
-
-  // Template loader implementation
-  const handleTemplateChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const templateId = e.target.value;
-    setSelectedTemplateId(templateId);
-    
-    if (templateId === 'custom') {
-      setSubject('');
-      setBody('');
-      return;
-    }
-
-    const t = templates.find(item => item.id === templateId);
-    if (t) {
-      setSubject(t.subject.replace('{name}', 'Lead'));
-      setBody(t.body.replace('{sender_name}', senderName));
-    }
-  };
-
-  // Recipient Add logic
-  const validateEmail = (email: string) => {
-    const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return re.test(email.trim());
-  };
-
-  const processEmailInput = (inputVal: string) => {
-    // splits by comma, spaces, semi-colons or newlines
-    const rawEmails = inputVal.split(/[\s,;\n]+/);
-    const validEmails: string[] = [];
-    let hasInvalid = false;
-
-    rawEmails.forEach(raw => {
-      const trimmed = raw.trim();
-      if (!trimmed) return;
-      if (validateEmail(trimmed)) {
-        if (!recipients.includes(trimmed)) {
-          validEmails.push(trimmed);
-        }
-      } else {
-        hasInvalid = true;
-      }
-    });
-
-    if (validEmails.length > 0) {
-      setRecipients(prev => [...prev, ...validEmails]);
-      setRecipientError('');
-    }
-
-    if (hasInvalid) {
-      setRecipientError('Some email addresses were skipped due to invalid formatting.');
-    } else {
-      setRecipientError('');
-    }
-  };
-
-  const handleRecipientKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' || e.key === ',') {
-      e.preventDefault();
-      if (recipientInput.trim()) {
-        processEmailInput(recipientInput);
-        setRecipientInput('');
-      }
-    }
-  };
-
-  const removeRecipient = (index: number) => {
-    setRecipients(prev => prev.filter((_, i) => i !== index));
-  };
-
-  const handleBulkPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    e.preventDefault();
-    const pastedText = e.clipboardData.getData('text');
-    processEmailInput(pastedText);
-  };
-
   // Character Count
   const charCount = body.length;
   const wordCount = body.trim() === '' ? 0 : body.trim().split(/\s+/).length;
@@ -508,8 +447,6 @@ export default function Compose({
   const handleStartSend = (e: React.FormEvent) => {
     e.preventDefault();
     
-    if (isSendingActive) return;
-    
     if (!campaignName.trim()) {
       addToast('Please specify a Campaign Name.', 'error');
       return;
@@ -526,6 +463,17 @@ export default function Compose({
     if (!body.trim()) {
       addToast('The email body is empty.', 'error');
       return;
+    }
+
+    if (userRole === 'user') {
+      if (sentTodayCount >= 25) {
+        addToast('Daily outreach limit of 25 emails reached. Upgrade to Pro for unlimited outbound emails.', 'error');
+        return;
+      }
+      if (sentTodayCount + recipients.length > 25) {
+        addToast(`This campaign will exceed your daily outreach limit. You have ${25 - sentTodayCount} remaining dispatches today.`, 'error');
+        return;
+      }
     }
 
     // Prepare campaign object
@@ -547,115 +495,16 @@ export default function Compose({
     };
 
     onSaveCampaign(newCampaign);
-    addToast(scheduledDate ? 'Campaign scheduled successfully' : 'Campaign sending started', 'success');
+    addToast(scheduledDate ? 'Campaign scheduled successfully' : 'Campaign added to dispatch queue', 'success');
 
-    if (scheduledDate) {
-      handleComposeReset();
-      return;
+    if (!scheduledDate) {
+      onStartCampaignSend(newCampaign);
     }
-
-    // Initialize Simulator States
-    setSimulationCampaignId(campaignId);
-    setSimulationIndex(0);
-    setSimulationLogs([]);
-    setSimulationFinished(false);
-    setIsSendingActive(true);
+    
+    handleComposeReset();
   };
 
-  // Run sending sequentially via Server
-  useEffect(() => {
-    if (!isSendingActive || simulationFinished) {
-      isProcessingRef.current = null;
-      return;
-    }
-
-    if (simulationIndex >= recipients.length) {
-      if (!simulationFinished) {
-        addToast('All campaign emails dispatched.', 'success');
-      }
-      setSimulationFinished(true);
-      onUpdateCampaignProgress(simulationCampaignId, recipients.length, 'completed');
-      return;
-    }
-
-    if (isProcessingRef.current === simulationIndex) return;
-    isProcessingRef.current = simulationIndex;
-
-    const currentRecipient = recipients[simulationIndex];
-    let isMounted = true;
-
-    const processSend = async () => {
-      let isSuccess = false;
-      let errorMsg: string | undefined;
-
-      try {
-        const payload = {
-          to: currentRecipient,
-          subject: subject,
-          body: body.replace('{name}', currentRecipient.split('@')[0]), // simple replacement for testing
-          smtpPort: smtpSettings?.port || 587,
-          smtpHost: smtpSettings?.host || 'smtp.gmail.com',
-          smtpUser: smtpSettings?.gmailAddress,
-          smtpPass: smtpSettings?.appPassword,
-          senderName: smtpSettings?.senderName
-        };
-
-        const res = await fetchWithAuth('/api/send-email', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-
-        const data = await res.json();
-        
-        if (res.ok && data.status === 'ok') {
-          isSuccess = true;
-        } else {
-          isSuccess = false;
-          errorMsg = data.error || 'SMTP Error';
-        }
-      } catch (err: any) {
-        isSuccess = false;
-        errorMsg = err.message || 'Network error';
-      }
-
-      if (!isMounted) return;
-
-      const singleLog: SendLog = {
-        id: `log-${Date.now()}-${simulationIndex}`,
-        recipient: currentRecipient,
-        subject: subject,
-        campaignName: campaignName,
-        status: isSuccess ? 'success' : 'failed',
-        error: errorMsg,
-        timestamp: new Date().toISOString()
-      };
-
-      // Append to the local progress state
-      setSimulationLogs(prev => [singleLog, ...prev]);
-      
-      // Save logs immediately globally
-      onAddSendLogs([singleLog]);
-
-      // Update progressive metrics
-      const nextIndex = simulationIndex + 1;
-      setSimulationIndex(nextIndex);
-      
-      // Update global campaign status tracking
-      onUpdateCampaignProgress(
-        simulationCampaignId, 
-        nextIndex, 
-        nextIndex >= recipients.length ? 'completed' : 'sending'
-      );
-    };
-
-    processSend();
-
-    return () => { isMounted = false; };
-
-  }, [isSendingActive, simulationIndex, recipients, simulationFinished, simulationCampaignId, subject, body, smtpSettings]);
-
-  // Clean simulation form and reset
+  // Clean form and reset
   const handleComposeReset = () => {
     setCampaignName('');
     setSubject('');
@@ -663,9 +512,53 @@ export default function Compose({
     setScheduledDate('');
     setRecipients([]);
     setSelectedTemplateId('');
-    setSimulationLogs([]);
-    setIsSendingActive(false);
-    setSimulationFinished(false);
+  };
+
+  const handleTemplateChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const id = e.target.value;
+    setSelectedTemplateId(id);
+    const t = templates.find(temp => temp.id === id);
+    if (t) {
+      setSubject(t.subject);
+      setBody(t.body);
+    }
+  };
+
+  const processEmailInput = (input: string) => {
+    const emails = input
+      .split(/[\s,;\n]+/)
+      .map(e => e.trim())
+      .filter(e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+    
+    if (emails.length === 0) return;
+    
+    setRecipients(prev => {
+      const next = [...prev];
+      emails.forEach(email => {
+        if (!next.includes(email)) next.push(email);
+      });
+      return next;
+    });
+    setRecipientError('');
+  };
+
+  const handleRecipientKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault();
+      if (recipientInput.trim()) {
+        processEmailInput(recipientInput);
+        setRecipientInput('');
+      }
+    }
+  };
+
+  const handleBulkPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const text = e.clipboardData.getData('text');
+    processEmailInput(text);
+  };
+
+  const removeRecipient = (index: number) => {
+    setRecipients(prev => prev.filter((_, i) => i !== index));
   };
 
   const insertFormat = (prefix: string, suffix: string) => {
@@ -694,110 +587,30 @@ export default function Compose({
   };
 
   return (
+    <>
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-8" id="compose-container">
       
-      {/* Simulation Sending Overlay Status Pane */}
-      {isSendingActive && (
-        <div id="sending-overlay" className="lg:col-span-3 bg-[#0d0e11] border border-red-950 p-6 rounded-2xl shadow-2xl relative overflow-hidden flex flex-col gap-6 animate-fadeIn">
-          {/* Top Info Header */}
-          <div className="flex justify-between items-start">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping" />
-                <h3 className="text-lg font-title font-bold text-white">Sequential Dispatch Active</h3>
-              </div>
-              <p className="text-xs text-zinc-400 mt-1">
-                Campaign: <strong className="text-zinc-200">{campaignName}</strong> | Dispatching emails securely.
-              </p>
-            </div>
-            
-            {simulationFinished ? (
-              <span className="text-xs font-mono font-bold text-emerald-400 bg-emerald-900/20 px-3 py-1 rounded-full border border-emerald-800/50 flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Core Complete
-              </span>
-            ) : (
-              <span className="text-xs font-mono font-bold text-red-400 bg-red-950/20 px-3 py-1 rounded-full border border-red-800/40 flex items-center gap-1">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Batch Sending...
-              </span>
-            )}
-          </div>
-
-          {/* Large Progress Bar */}
-          <div>
-            <div className="flex justify-between text-xs text-zinc-400 font-mono mb-2">
-              <span>Delivery Pipeline</span>
-              <span>{Math.round((simulationIndex / recipients.length) * 100)}% Complete</span>
-            </div>
-            <div className="w-full bg-zinc-900 border border-zinc-800/50 h-3 rounded-full overflow-hidden p-0.5">
-              <div 
-                className="bg-gradient-to-r from-red-600 to-red-500 h-full rounded-full transition-all duration-300"
-                style={{ width: `${(simulationIndex / recipients.length) * 100}%` }}
-              />
-            </div>
-            <div className="flex justify-between items-center mt-3 text-xs text-zinc-500">
-              <span>Sent {simulationIndex} of {recipients.length} messages</span>
-              <span className="font-mono text-[11px]">Success rate: {Math.round((simulationLogs.filter(l => l.status === 'success').length / (simulationLogs.length || 1)) * 100)}%</span>
-            </div>
-          </div>
-
-          {/* Live Dispatch Ticker */}
-          <div className="bg-black/40 border border-zinc-900 rounded-xl p-4 flex-1 max-h-56 overflow-y-auto">
-            <span className="text-[10px] uppercase font-mono tracking-widest text-zinc-500 block mb-3">SMTP Live Feed Diagnostics</span>
-            <div className="space-y-2 text-xs font-mono">
-              {simulationLogs.map((log, index) => (
-                <div key={log.id || index} className="flex justify-between items-start gap-4 py-1.5 border-b border-zinc-950 last:border-0">
-                  <span className="text-zinc-300 truncate max-w-xs md:max-w-md">
-                    → [{simulationLogs.length - index}] Connecting check: Deliver to <span className="text-red-400">{log.recipient}</span>
-                  </span>
-                  <span className={`text-[10px] shrink-0 font-bold ${log.status === 'success' ? 'text-emerald-400' : 'text-red-400'}`}>
-                    {log.status === 'success' ? 'SUCCESS [OK]' : 'DEFER [FAILED]'}
-                  </span>
-                </div>
-              ))}
-              {simulationLogs.length === 0 && (
-                <p className="text-zinc-600 italic text-center py-4">Awaiting SMTP handshake authorization...</p>
-              )}
-            </div>
-          </div>
-
-          {/* Form Reset / Redirect Buttons */}
-          <div className="flex justify-end gap-3 border-t border-zinc-900 pt-4">
-            {simulationFinished ? (
-              <button
-                id="sending-audit-done"
-                onClick={handleComposeReset}
-                className="bg-red-600 hover:bg-red-500 text-white font-semibold py-2 px-6 rounded-lg text-sm flex items-center gap-2 transition-all shadow-md shadow-red-900/30"
-              >
-                <span>Write New Campaign</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            ) : (
-              <button
-                id="sending-audit-pause"
-                onClick={() => setIsSendingActive(false)}
-                className="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold py-2 px-5 rounded-lg text-sm flex items-center gap-1.5 transition-all"
-              >
-                <Pause className="w-4 h-4" />
-                <span>Pause Batch</span>
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Main Compose Creator Form */}
-      {!isSendingActive && (
-        <>
-          {/* Creator Form Sidebar/Left Panel */}
-          <form 
-            id="compose-form"
-            onSubmit={handleStartSend} 
-            className="lg:col-span-2 bg-neutral-900 border border-neutral-800 p-4 sm:p-8 rounded-xl space-y-6 hover:border-neutral-700 transition-colors w-full"
-          >
+      {/* Creator Form Sidebar/Left Panel */}
+      <form 
+        id="compose-form"
+        onSubmit={handleStartSend} 
+        className="lg:col-span-3 bg-neutral-900 border border-neutral-800 p-4 sm:p-8 rounded-xl space-y-6 hover:border-neutral-700 transition-colors w-full"
+      >
             <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4">
               <div>
                 <h2 className="text-xl font-bold text-white">Create Outreach Sequence</h2>
                 <p className="text-sm text-neutral-400 mt-1">Configure headers, tag metrics, and trigger campaigns instantly.</p>
+                {userRole === 'user' && (
+                  <div className="mt-3 p-3 bg-amber-500/5 border border-amber-500/10 rounded-xl max-w-xl flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+                      <span className="text-xs text-amber-500 font-bold">Standard Tier Outreach Limit</span>
+                    </div>
+                    <span className="text-xs font-semibold font-mono text-neutral-300">
+                      {sentTodayCount} / 25 emails sent today
+                    </span>
+                  </div>
+                )}
               </div>
               <button
                 type="button"
@@ -1169,7 +982,7 @@ export default function Compose({
               <button
                 type="submit"
                 id="send-campaign-btn"
-                disabled={isSendingActive || isDraftSaving}
+                disabled={isDraftSaving}
                 className="w-full sm:w-auto flex justify-center items-center gap-2 py-2 px-6 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-red-600 text-white text-sm font-medium shadow-sm transition-all duration-200 cursor-pointer"
               >
                 {scheduledDate ? <CalendarClock className="w-4 h-4" /> : <Send className="w-4 h-4 animate-pulse" />}
@@ -1282,20 +1095,14 @@ export default function Compose({
                   </div>
                 </div>
 
-                <div className="border-t border-neutral-800 pt-4 mt-4">
-                  <p className="text-xs text-neutral-500">
-                    ⚠️ Delivery throttling is active. Sends 1 email every second to prevent deliverability issues.
-                  </p>
-                </div>
               </div>
             </div>
           </div>
-        </>
-      )}
+        </div>
 
-      {typeof document !== 'undefined' && document.body && createPortal(
-        <AnimatePresence>
-          {showPreview && (
+        {typeof document !== 'undefined' && document.body && createPortal(
+          <AnimatePresence>
+            {showPreview && (
             <motion.div 
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -1748,6 +1555,6 @@ export default function Compose({
     </AnimatePresence>,
     document.getElementById('app-root-layout') || document.body
   )}
-    </div>
+  </>
   );
 }

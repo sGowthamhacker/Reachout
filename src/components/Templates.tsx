@@ -25,6 +25,7 @@ interface TemplatesProps {
   onSeedTemplates: () => void;
   addToast?: (message: string, type: 'success' | 'error' | 'info') => void;
   fetchWithAuth: (url: string, options?: RequestInit) => Promise<Response>;
+  userRole?: string;
 }
 
 export default function Templates({ 
@@ -33,7 +34,8 @@ export default function Templates({
   onDeleteTemplate, 
   onSeedTemplates,
   addToast,
-  fetchWithAuth
+  fetchWithAuth,
+  userRole = 'admin'
 }: TemplatesProps) {
   const [editingTemplate, setEditingTemplate] = useState<EmailTemplate | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -85,6 +87,14 @@ export default function Templates({
   };
 
   const startCreate = () => {
+    if (userRole === 'user' && templates.length >= 5) {
+      if (addToast) {
+        addToast('Template limit reached. Standard users are limited to 5 email blueprints. Please upgrade to Pro.', 'error');
+      } else {
+        alert('Template limit reached. Standard users are limited to 5 email blueprints. Please upgrade to Pro.');
+      }
+      return;
+    }
     setIsCreating(true);
     setEditingTemplate(null);
     setName('');
@@ -270,10 +280,17 @@ export default function Templates({
             transition={{ duration: 0.25, ease: 'easeOut' }}
             className="space-y-6"
           >
-            {/* Header row with stats info */}
+             {/* Header row with stats info */}
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8 border-b border-neutral-800/0 pb-0">
               <div>
-                <h2 className="text-2xl font-bold text-white">Email Templates</h2>
+                <div className="flex items-center gap-3">
+                  <h2 className="text-2xl font-bold text-white">Email Templates</h2>
+                  {userRole === 'user' && (
+                    <span className="px-2.5 py-0.5 bg-amber-500/10 text-amber-400 border border-amber-500/20 text-xs font-semibold rounded-full font-mono">
+                      {templates.length} / 5 Standard Limit
+                    </span>
+                  )}
+                </div>
                 <p className="text-sm text-neutral-400 mt-1">Modular email blueprints saved in localStorage</p>
               </div>
               

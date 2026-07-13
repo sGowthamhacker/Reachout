@@ -42,7 +42,11 @@ import {
   Bell,
   MessageSquare,
   ShieldCheck,
-  Lock
+  Lock,
+  Crown,
+  Check,
+  CreditCard,
+  ArrowRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -256,11 +260,147 @@ export default function App() {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [composePrefillEmails, setComposePrefillEmails] = useState<string[]>([]);
+  const [composePrefillBody, setComposePrefillBody] = useState<string>('');
 
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [isLogoActive, setIsLogoActive] = useState(false);
 
   const processingScheduledCampaignsRef = React.useRef<Set<string>>(new Set());
+  const [activeSendingIds, setActiveSendingIds] = useState<Set<string>>(new Set());
+
+  // Generalized sending function that can be called for any campaign
+  const triggerCampaignSend = async (campaign: Campaign) => {
+    if (processingScheduledCampaignsRef.current.has(campaign.id)) return;
+    
+    // Check if user is a normal user and daily limit is exceeded
+    if (userRole === 'user') {
+      const today = new Date().toDateString();
+      const sentToday = logs.filter(log => {
+        return log.timestamp && new Date(log.timestamp).toDateString() === today && log.status === 'success';
+      }).length;
+      
+      if (sentToday >= 25) {
+        addToast('Daily outreach limit of 25 emails reached. Upgrade to Pro for unlimited outbound emails.', 'error');
+        await handleUpdateCampaignProgress(campaign.id, 0, 'paused');
+        return;
+      }
+    }
+
+    // Mark it as processing
+    processingScheduledCampaignsRef.current.add(campaign.id);
+    setActiveSendingIds(prev => new Set(prev).add(campaign.id));
+    
+    // Generate a unique launch ID for this specific run
+    const launchId = `launch-run-${Date.now()}`;
+    
+    // Change status to 'sending' in both local state and cloud DB
+    await handleUpdateCampaignProgress(campaign.id, 0, 'sending');
+    
+    // Asynchronous sending
+    (async () => {
+      try {
+        const recipients = campaign.recipients || [];
+        
+        let localSentTodayCount = logs.filter(log => {
+          return log.timestamp && new Date(log.timestamp).toDateString() === new Date().toDateString() && log.status === 'success';
+        }).length;
+
+        for (let i = 0; i < recipients.length; i++) {
+          if (userRole === 'user' && localSentTodayCount >= 25) {
+            addToast('Daily outreach limit of 25 emails reached. Remaining dispatches paused.', 'error');
+            await handleUpdateCampaignProgress(campaign.id, i, 'paused');
+            break;
+          }
+
+          const currentRecipient = recipients[i];
+          let isSuccess = false;
+          let errorMsg: string | undefined;
+
+          try {
+            // Determine active template or body content
+            let emailSubject = campaign.subject;
+            let emailBody = "";
+            const matchedTemplate = templates.find(t => t.id === campaign.templateId);
+            if (matchedTemplate) {
+              emailSubject = matchedTemplate.subject;
+              emailBody = matchedTemplate.body;
+            } else {
+              // Use campaign subject and a generic body if template not found
+              emailBody = "This is an outreach email from CampSec.";
+            }
+
+            const payload = {
+              to: currentRecipient,
+              subject: emailSubject,
+              body: emailBody.replace('{name}', currentRecipient.split('@')[0]),
+              smtpPort: smtpSettings?.port || 587,
+              smtpHost: smtpSettings?.host || 'smtp.gmail.com',
+              smtpUser: smtpSettings?.gmailAddress,
+              smtpPass: smtpSettings?.appPassword,
+              senderName: smtpSettings?.senderName || 'CampSec Admin'
+            };
+
+            const res = await fetch('/api/send-email', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+
+            const data = await res.json();
+            if (res.ok && data.status === 'ok') {
+              isSuccess = true;
+            } else {
+              errorMsg = data.error || 'SMTP Error';
+            }
+          } catch (err: any) {
+            errorMsg = err.message || 'Network error';
+          }
+
+          const singleLog: SendLog = {
+            id: `log-${Date.now()}-${i}`,
+            recipient: currentRecipient,
+            subject: campaign.subject,
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            launchId: launchId,
+            status: isSuccess ? 'success' : 'failed',
+            error: errorMsg,
+            timestamp: new Date().toISOString()
+          };
+
+          // Append to logs globally
+          await handleAddSendLogs([singleLog]);
+
+          if (isSuccess) {
+            localSentTodayCount++;
+          }
+
+          // Update progress
+          const simulationIndex = i + 1;
+          await handleUpdateCampaignProgress(
+            campaign.id,
+            simulationIndex,
+            simulationIndex >= recipients.length ? 'completed' : 'sending'
+          );
+
+          // Small delay between sends to respect SMTP rate limits
+          await new Promise(resolve => setTimeout(resolve, 800));
+        }
+
+        // Finished sending
+        addToast(`Campaign "${campaign.name}" dispatched successfully!`, 'success');
+      } catch (err) {
+        console.error('Error dispatching campaign:', err);
+      } finally {
+        processingScheduledCampaignsRef.current.delete(campaign.id);
+        setActiveSendingIds(prev => {
+          const next = new Set(prev);
+          next.delete(campaign.id);
+          return next;
+        });
+      }
+    })();
+  };
 
   // Background processing of scheduled campaigns
   useEffect(() => {
@@ -278,126 +418,8 @@ export default function App() {
       if (scheduledCampaigns.length === 0) return;
 
       for (const campaign of scheduledCampaigns) {
-        // Mark it as processing
-        processingScheduledCampaignsRef.current.add(campaign.id);
-        
-        // Change status to 'sending' in both local state and cloud DB
-        await handleUpdateCampaignProgress(campaign.id, 0, 'sending');
-        addToast(`Scheduled campaign "${campaign.name}" has started sending!`, 'success');
-
-        // Trigger asynchronous sending
-        (async () => {
-          try {
-            const recipients = campaign.recipients || [];
-            let simulationIndex = 0;
-
-            for (let i = 0; i < recipients.length; i++) {
-              const currentRecipient = recipients[i];
-              let isSuccess = false;
-              let errorMsg: string | undefined;
-
-              try {
-                // Determine active template or body content
-                let emailSubject = campaign.subject;
-                let emailBody = "";
-                const matchedTemplate = templates.find(t => t.id === campaign.templateId);
-                if (matchedTemplate) {
-                  emailSubject = matchedTemplate.subject;
-                  emailBody = matchedTemplate.body;
-                } else {
-                  // Fallback or draft
-                  emailBody = "This is a scheduled outreach email from CampSec.";
-                }
-
-                const payload = {
-                  to: currentRecipient,
-                  subject: emailSubject,
-                  body: emailBody.replace('{name}', currentRecipient.split('@')[0]),
-                  smtpPort: smtpSettings?.port || 587,
-                  smtpHost: smtpSettings?.host || 'smtp.gmail.com',
-                  smtpUser: smtpSettings?.gmailAddress,
-                  smtpPass: smtpSettings?.appPassword,
-                  senderName: smtpSettings?.senderName || 'CampSec Admin'
-                };
-
-                const res = await fetch('/api/send-email', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(payload)
-                });
-
-                const data = await res.json();
-                if (res.ok && data.status === 'ok') {
-                  isSuccess = true;
-                } else {
-                  errorMsg = data.error || 'SMTP Error';
-                }
-              } catch (err: any) {
-                errorMsg = err.message || 'Network error';
-              }
-
-              const singleLog: SendLog = {
-                id: `log-${Date.now()}-${i}`,
-                recipient: currentRecipient,
-                subject: campaign.subject,
-                campaignName: campaign.name,
-                status: isSuccess ? 'success' : 'failed',
-                error: errorMsg,
-                timestamp: new Date().toISOString()
-              };
-
-              // Append to logs globally
-              await handleAddSendLogs([singleLog]);
-
-              // Update progress
-              simulationIndex = i + 1;
-              await handleUpdateCampaignProgress(
-                campaign.id,
-                simulationIndex,
-                simulationIndex >= recipients.length ? 'completed' : 'sending'
-              );
-
-              // Small delay between sends
-              await new Promise(resolve => setTimeout(resolve, 800));
-            }
-
-            // Finished sending
-            addToast(`Scheduled campaign "${campaign.name}" dispatched successfully!`, 'success');
-            
-            // Add notification
-            const notifId = 'notif_' + Math.floor(Math.random() * 1000000);
-            const successNotif: AppNotification = {
-              id: notifId,
-              title: `Campaign Dispatched`,
-              message: `Scheduled campaign "${campaign.name}" has been successfully sent to ${recipients.length} recipients.`,
-              type: 'success',
-              isRead: false,
-              recipientEmail: smtpSettings.gmailAddress,
-              timestamp: new Date().toISOString()
-            };
-            setNotifications(prev => [successNotif, ...prev]);
-            
-            if (userRole !== 'user') {
-              try {
-                await supabase.from('notifications').insert({
-                  id: successNotif.id,
-                  title: successNotif.title,
-                  message: successNotif.message,
-                  type: successNotif.type,
-                  isRead: successNotif.isRead,
-                  recipientEmail: successNotif.recipientEmail,
-                  timestamp: successNotif.timestamp
-                });
-              } catch (e) {
-                console.log('Failed to save dispatch notification to DB:', e);
-              }
-            }
-          } catch (err) {
-            console.error('Error dispatching scheduled campaign:', err);
-          } finally {
-            processingScheduledCampaignsRef.current.delete(campaign.id);
-          }
-        })();
+        addToast(`Scheduled campaign "${campaign.name}" is starting...`, 'success');
+        triggerCampaignSend(campaign);
       }
     }, 5000);
 
@@ -444,6 +466,11 @@ export default function App() {
 
   const handleForwardToCompose = (emails: string[]) => {
     setComposePrefillEmails(emails);
+    setActiveTab('compose');
+  };
+
+  const handleForwardToComposeBody = (body: string) => {
+    setComposePrefillBody(body);
     setActiveTab('compose');
   };
 
@@ -824,6 +851,12 @@ export default function App() {
   };
 
   const handleSaveTemplate = async (payload: EmailTemplate) => {
+    const isNew = !templates.some(t => t.id === payload.id);
+    if (userRole === 'user' && isNew && templates.length >= 5) {
+      addToast('Cannot save template. Standard users are limited to 5 email blueprints. Please upgrade to Pro.', 'error');
+      return;
+    }
+
     setTemplates(prev => {
       const idx = prev.findIndex(t => t.id === payload.id);
       let next;
@@ -995,7 +1028,19 @@ export default function App() {
     });
     if (userRole === 'user') return;
     try {
-      await supabase.from('logs').insert(payloadLogs);
+      // Map campaignId to campaign_id if needed, but here we assume the DB column might be named campaignId or campaign_id
+      // Let's use the exact names from our SendLog interface for now or check supabase_schema.sql
+      const dbPayload = payloadLogs.map(log => ({
+        id: log.id,
+        recipient: log.recipient,
+        subject: log.subject,
+        campaignId: log.campaignId,
+        campaignName: log.launchId ? `${log.campaignName} [LID:${log.launchId}]` : log.campaignName,
+        status: log.status,
+        timestamp: log.timestamp,
+        error: log.error
+      }));
+      await supabase.from('logs').insert(dbPayload);
     } catch (e) {
       console.log('Insert logs failed:', e);
     }
@@ -1666,7 +1711,10 @@ export default function App() {
                     </div>
                     <h2 className={`text-xl font-bold tracking-tight ${theme === 'light' ? 'text-slate-950' : 'text-white'}`}>SMTP Handshake Required</h2>
                     <p className={`text-sm mt-2 leading-relaxed ${theme === 'light' ? 'text-slate-600' : 'text-neutral-400'}`}>
-                      You must successfully configure and verify your outgoing SMTP server credentials to unlock outreach, validation, and analytics features.
+                      {userRole === 'user'
+                        ? "Please configure your outgoing SMTP server and verify the connection handshake to unlock campaigns, validator, and outreach dashboards."
+                        : "You must successfully configure and verify your outgoing SMTP server credentials to unlock outreach, validation, and analytics features."
+                      }
                     </p>
                     <button
                       onClick={() => setActiveTab('smtp')}
@@ -1692,6 +1740,7 @@ export default function App() {
                         onSaveCampaign={handleSaveCampaign}
                         onAddSendLogs={handleAddSendLogs}
                         onUpdateCampaignProgress={handleUpdateCampaignProgress}
+                        onStartCampaignSend={(campaign) => triggerCampaignSend(campaign)}
                         senderName={smtpSettings.senderName}
                         smtpSettings={smtpSettings}
                         addToast={addToast}
@@ -1703,6 +1752,10 @@ export default function App() {
                         showConfirm={showConfirm}
                         prefillEmails={composePrefillEmails}
                         onClearPrefill={() => setComposePrefillEmails([])}
+                        prefillBody={composePrefillBody}
+                        onClearPrefillBody={() => setComposePrefillBody('')}
+                        userRole={userRole}
+                        logs={logs}
                       />
                     )}
 
@@ -1713,6 +1766,11 @@ export default function App() {
                         onAddCampaign={handleSaveCampaign}
                         onDeleteCampaign={handleDeleteCampaign}
                         onDeleteCampaignsByTag={handleDeleteCampaignsByTag}
+                        onStartCampaignSend={(id) => {
+                          const camp = campaigns.find(c => c.id === id);
+                          if (camp) triggerCampaignSend(camp);
+                        }}
+                        logs={logs}
                         campaignTags={campaignTags}
                         onDeleteTag={handleDeleteTag}
                         onRenameTag={handleRenameTag}
@@ -1728,11 +1786,160 @@ export default function App() {
                         onSeedTemplates={handleSeedTemplates}
                         addToast={addToast}
                         fetchWithAuth={fetchWithAuth}
+                        userRole={userRole}
                       />
                     )}
 
                     {activeTab === 'messages' && (
-                      <Messages fetchWithAuth={fetchWithAuth} logs={logs} />
+                      userRole === 'user' ? (
+                        <div className="flex flex-col items-center justify-center min-h-[70vh] px-4 py-8 max-w-4xl mx-auto" id="premium-lock-screen">
+                          <div className="relative mb-6">
+                            <div className="w-16 h-16 bg-amber-500/10 text-amber-500 rounded-2xl flex items-center justify-center border border-amber-500/20 shadow-lg shadow-amber-500/5">
+                              <Crown className="w-8 h-8 animate-bounce" />
+                            </div>
+                            <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5">
+                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                              <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-red-500 text-[8px] text-white font-bold items-center justify-center">!</span>
+                            </span>
+                          </div>
+
+                          <div className="text-center max-w-xl mx-auto mb-8">
+                            <h2 className={`text-2xl font-extrabold tracking-tight ${theme === 'light' ? 'text-slate-950' : 'text-white'}`}>
+                              Premium Feature Locked
+                            </h2>
+                            <p className={`text-xs mt-2.5 leading-relaxed ${theme === 'light' ? 'text-slate-600' : 'text-neutral-400'}`}>
+                              The <span className="font-semibold text-amber-500 uppercase">ACTIVE MESSAGES PORTAL</span> is reserved for CampSec Pro Workspace subscribers.
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full mb-8">
+                            {/* Left: What's Included Card */}
+                            <div className={`p-6 rounded-2xl border ${
+                              theme === 'light' ? 'bg-white border-slate-200' : 'bg-neutral-900 border-neutral-800'
+                            }`}>
+                              <h3 className={`text-xs uppercase tracking-wider font-bold mb-4 ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>
+                                Unlock Pro Capabilities
+                              </h3>
+                              <ul className="space-y-4 text-xs text-left">
+                                <li className="flex items-start gap-2.5">
+                                  <span className="w-5 h-5 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0 mt-0.5">
+                                    <Check className="w-3 h-3" />
+                                  </span>
+                                  <div>
+                                    <span className={`font-semibold ${theme === 'light' ? 'text-slate-900' : 'text-white'}`}>Direct Custom SMTP Relays</span>
+                                    <p className="text-neutral-500 text-[10px] mt-0.5">Hook up unlimited Gmail, SendGrid, Amazon SES, or Mailgun nodes.</p>
+                                  </div>
+                                </li>
+                                <li className="flex items-start gap-2.5">
+                                  <span className="w-5 h-5 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0 mt-0.5">
+                                    <Check className="w-3 h-3" />
+                                  </span>
+                                  <div>
+                                    <span className={`font-semibold ${theme === 'light' ? 'text-slate-900' : 'text-white'}`}>Active Messages Synchronizer</span>
+                                    <p className="text-neutral-500 text-[10px] mt-0.5">Receive and categorize live incoming inbox responses and automate replies.</p>
+                                  </div>
+                                </li>
+                                <li className="flex items-start gap-2.5">
+                                  <span className="w-5 h-5 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0 mt-0.5">
+                                    <Check className="w-3 h-3" />
+                                  </span>
+                                  <div>
+                                    <span className={`font-semibold ${theme === 'light' ? 'text-slate-900' : 'text-white'}`}>Advanced API Access</span>
+                                    <p className="text-neutral-500 text-[10px] mt-0.5">Generate REST secure authorization tokens for headless campaigns.</p>
+                                  </div>
+                                </li>
+                              </ul>
+                            </div>
+
+                            {/* Right: Premium Activation Checkout form */}
+                            <div className={`p-6 rounded-2xl border flex flex-col justify-between ${
+                              theme === 'light' ? 'bg-white border-slate-200' : 'bg-neutral-900 border-neutral-800'
+                            }`}>
+                              <div>
+                                <h3 className={`text-xs uppercase tracking-wider font-bold mb-1 ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>
+                                  Activate Pro Pass
+                                </h3>
+                                <p className="text-[10px] text-neutral-500 mb-4">Strict secure sandbox checkout. No real money charged.</p>
+                                
+                                <div className="space-y-3">
+                                  <div className="relative">
+                                    <input 
+                                      type="text" 
+                                      placeholder="Cardholder Name" 
+                                      className={`w-full text-xs px-3 py-2 rounded-lg border focus:outline-none focus:ring-1 focus:ring-amber-500 ${
+                                        theme === 'light' ? 'bg-slate-50 border-slate-200 text-slate-800' : 'bg-neutral-950 border-neutral-800 text-white'
+                                      }`}
+                                      disabled
+                                      value="Demo Administrator"
+                                    />
+                                  </div>
+                                  <div className="relative">
+                                    <CreditCard className="w-4 h-4 absolute right-3 top-2.5 text-neutral-500" />
+                                    <input 
+                                      type="text" 
+                                      placeholder="Card Number" 
+                                      className={`w-full text-xs px-3 py-2 rounded-lg border focus:outline-none focus:ring-1 focus:ring-amber-500 font-mono ${
+                                        theme === 'light' ? 'bg-slate-50 border-slate-200 text-slate-800' : 'bg-neutral-950 border-neutral-800 text-white'
+                                      }`}
+                                      disabled
+                                      value="•••• •••• •••• 4242"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+
+                              <button
+                                onClick={async () => {
+                                  const id = 'upgrade_' + Math.floor(Math.random() * 1000000);
+                                  const newNotif: AppNotification = {
+                                    id,
+                                    title: "Upgrade Request",
+                                    message: `User ${userEmail || 'Demo User'} requested a Pro Workspace upgrade.`,
+                                    type: 'success',
+                                    isRead: false,
+                                    timestamp: new Date().toISOString()
+                                  };
+
+                                  setNotifications(prev => [newNotif, ...prev]);
+                                  saveToStorage('notifications', [newNotif, ...notifications]);
+
+                                  try {
+                                    await supabase.from('notifications').insert({
+                                      id: newNotif.id,
+                                      title: newNotif.title,
+                                      message: newNotif.message,
+                                      type: newNotif.type,
+                                      isRead: newNotif.isRead,
+                                      timestamp: newNotif.timestamp
+                                    });
+                                  } catch (e) {
+                                    console.error('Failed to sync upgrade notification:', e);
+                                  }
+
+                                  addToast("Pro upgrade request sent! The administrator has been notified to approve your access.", "success");
+                                }}
+                                className="w-full mt-4 py-2.5 bg-gradient-to-r from-amber-500 to-red-600 hover:from-amber-400 hover:to-red-500 text-white text-xs font-bold rounded-lg transition-all shadow-lg shadow-amber-500/10 flex items-center justify-center gap-2 group cursor-pointer"
+                              >
+                                <span>Unlock Pro Access ($49/mo)</span>
+                                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="flex gap-4">
+                            <button
+                              onClick={() => setActiveTab('dashboard')}
+                              className={`text-xs font-semibold px-4 py-2 rounded-lg transition-colors border ${
+                                theme === 'light' ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100' : 'bg-neutral-800/50 border-neutral-800 text-neutral-300 hover:bg-neutral-800'
+                              }`}
+                            >
+                              Return to Dashboard
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <Messages fetchWithAuth={fetchWithAuth} logs={logs} smtpSettings={smtpSettings} theme={theme} />
+                      )
                     )}
 
                     {activeTab === 'logs' && userRole === 'admin' && (
@@ -1778,6 +1985,7 @@ export default function App() {
                         addToast={addToast}
                         fetchWithAuth={fetchWithAuth}
                         onForwardToCompose={handleForwardToCompose}
+                        theme={theme}
                       />
                     )}
 
@@ -1788,6 +1996,11 @@ export default function App() {
                         addToast={addToast}
                         fetchWithAuth={fetchWithAuth}
                         userRole={userRole}
+                        logs={logs}
+                        validationLogs={validationLogs}
+                        onClearLogs={handleClearLogs}
+                        onClearValidationSendLogs={handleClearValidationSendLogs}
+                        onClearValidationLogsFiltered={handleClearValidationLogsFiltered}
                       />
                     )}
 
@@ -1810,7 +2023,14 @@ export default function App() {
             <span className="text-center sm:text-left">© 2026 CampSec. All rights reserved.</span>
           </footer>
           <Toasts toasts={toasts} removeToast={removeToast} />
-          <AIChatAssistant fetchWithAuth={fetchWithAuth} theme={theme} addToast={addToast} />
+          <AIChatAssistant 
+            fetchWithAuth={fetchWithAuth} 
+            theme={theme} 
+            addToast={addToast} 
+            onForwardToComposeBody={handleForwardToComposeBody}
+            isConnected={isConnected && smtpSettings.gmailAddress !== 'marketing@redline.io' ? isConnected : true}
+            userRole={userRole}
+          />
           <ConfirmationModal
             isOpen={confirmModal.isOpen}
             onClose={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}

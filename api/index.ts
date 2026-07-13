@@ -716,7 +716,7 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
 });
 
 app.post("/api/ai/chat", requireAuth, async (req, res) => {
-  const { messages } = req.body;
+  const { messages, task } = req.body;
   const apiKey = process.env.OPENROUTER_API_KEY;
 
   if (!apiKey) {
@@ -727,11 +727,17 @@ app.post("/api/ai/chat", requireAuth, async (req, res) => {
     return res.status(400).json({ status: "error", error: "Messages array is required." });
   }
 
+  let systemContent = "You are an elite email marketing assistant. You help users with campaign strategy and template generation.\n\nINTENT HANDLING:\n1. GREETINGS & CHAT: If the user says 'hi', 'hello', or similar, respond naturally and professionally. Ask how you can help with their emails.\n2. QUESTIONS: Answer general marketing questions concisely.\n3. TEMPLATE REQUESTS: Follow the STRICT RULES below.\n\nSTRICT TEMPLATE RULES:\n- SENDER/RECIPIENT LOGIC: Do NOT default to being a 'Support' entity. Carefully analyze who is sending to whom. \n  * EXAMPLE 1: If user says 'email to support about my locked account', the USER is the sender (seeking help) and SUPPORT is the recipient. The tone should be requestive.\n  * EXAMPLE 2: If user says 'locked account notification for my customers', the USER is the sender (as a business) and the CUSTOMER is the recipient. The tone should be informative.\n- PERSPECTIVE: Always write the template from the perspective of the person wanting the email sent.\n- OUTPUT FORMAT: EXACTLY one markdown code block (```) containing ONLY the template.\n- NO CONVERSATIONAL TEXT (e.g., 'Sure', 'Here is...') outside or inside the code block.\n- NO MARKDOWN SYMBOLS (##, **, etc.) inside the code block. Use plain text for the body.\n- STRUCTURE:\nSubject: [Subject Line]\n\nDear [Name],\n\n[Body Text]\n\nBest regards,\n[Your Name]";
+
+  if (task === 'reply') {
+    systemContent = "You are a professional outreach assistant that drafts natural, human-like email replies based on an existing email thread. \n\nRULES:\n- You directly output the text of the reply.\n- Do NOT wrap your response in markdown code blocks unless specifically asked.\n- Do NOT use conversational filler like 'Here is your draft'.\n- Speak strictly from the perspective of the sender replying to the client.\n- Be polite, concise, and helpful.";
+  }
+
   // Prepend the system instructions so the assistant knows its persona
   const formattedMessages = [
     {
       role: "system",
-      content: "You are an elite email marketing and outreach assistant. You help users craft high-converting email templates, suggest compelling subject lines, and optimize body text for clarity and engagement. Maintain a professional, concise, and helpful tone. Format your responses nicely using Markdown (bold text, sections, lists) and include constructive guidance."
+      content: systemContent
     },
     ...messages
   ];
@@ -981,7 +987,7 @@ app.get("/api/messages/poll", requireAuth, async (req, res) => {
              recipient: emailContent.from?.value[0]?.address,
              campaign: "Captured Reply",
              sentAt: "N/A",
-             repliedAt: emailContent.date?.toLocaleTimeString([], { hour12: true }) || "Unknown",
+             repliedAt: emailContent.date?.toISOString() || new Date().toISOString(),
              subject: emailContent.subject,
              outbound: "Waiting for matching sent context...",
              inbound: cleanText,
@@ -1145,13 +1151,6 @@ app.post("/api/auth/request-token", async (req, res) => {
                   <tr>
                     <td style="padding: 40px 40px 20px 40px; text-align: center;">
                       <table align="center" cellpadding="0" cellspacing="0" role="presentation" style="margin: 0 auto;">
-                        <tr>
-                          <td align="center" style="padding-bottom: 20px;">
-                            <div style="width: 56px; height: 56px; background-color: #dc2626; border-radius: 16px; display: inline-block; line-height: 56px; text-align: center; box-shadow: 0 4px 14px rgba(220, 38, 38, 0.4);">
-                              <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJtMjIgMi03IDIwLTQtOS05LTRaIi8+PHBhdGggZD0iTTIyIDIgMTEgMTMiLz48L3N2Zz4=" width="28" height="28" style="vertical-align: middle; display: inline-block;" alt="CampSec Logo" />
-                            </div>
-                          </td>
-                        </tr>
                         <tr>
                           <td style="padding: 12px 24px; background-color: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.2); border-radius: 12px;">
                             <div style="font-size: 20px; font-weight: 800; color: #ffffff; letter-spacing: -0.5px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
@@ -1414,7 +1413,50 @@ app.delete("/api/allowed-emails", requireAuth, async (req, res) => {
   }
 
   try {
+    // Completely wipe all user data across all tables where target email is used
     await supabase.from("allowed_emails").delete().eq("email", target);
+
+    try {
+      await supabase.from("auth_tokens").delete().eq("email", target);
+    } catch (e) {
+      console.warn("Could not clean up auth_tokens for target:", target, e);
+    }
+
+    try {
+      await supabase.from("sessions").delete().eq("email", target);
+    } catch (e) {
+      console.warn("Could not clean up sessions for target:", target, e);
+    }
+
+    try {
+      await supabase.from("smtp_settings").delete().eq("id", target);
+    } catch (e) {
+      console.warn("Could not clean up smtp_settings for target:", target, e);
+    }
+
+    try {
+      await supabase.from("user_api_keys").delete().eq("email", target);
+    } catch (e) {
+      console.warn("Could not clean up user_api_keys for target:", target, e);
+    }
+
+    try {
+      await supabase.from("logs").delete().eq("recipient", target);
+    } catch (e) {
+      console.warn("Could not clean up logs for target:", target, e);
+    }
+
+    try {
+      await supabase.from("notifications").delete().eq("recipientEmail", target);
+    } catch (e) {
+      console.warn("Could not clean up notifications for target:", target, e);
+    }
+
+    try {
+      await supabase.from("validation_logs").delete().eq("email", target);
+    } catch (e) {
+      console.warn("Could not clean up validation_logs for target:", target, e);
+    }
 
     const { data } = await supabase
       .from("allowed_emails")

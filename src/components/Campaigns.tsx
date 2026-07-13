@@ -5,7 +5,7 @@
 
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, Plus, Trash2, Edit3, Filter, Calendar, CheckCircle, AlertCircle, ExternalLink, ChevronDown, ChevronUp, X, FileText, MailOpen, Loader2, Clock, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, Plus, Trash2, Edit3, Filter, Calendar, CheckCircle, AlertCircle, ExternalLink, ChevronDown, ChevronUp, X, FileText, MailOpen, Loader2, Clock, ChevronLeft, ChevronRight, Play, Send } from 'lucide-react';
 import { Campaign, CampaignTag, EmailTemplate } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -16,6 +16,7 @@ interface CampaignsProps {
   onDeleteCampaign: (id: string, name: string) => void;
   onDeleteCampaignsByTag: (tag: string) => void;
   onStartCampaignSend?: (id: string) => void;
+  logs: any[];
   campaignTags: string[];
   onDeleteTag: (tag: string) => Promise<void>;
   onRenameTag: (oldName: string, newName: string) => Promise<void>;
@@ -34,6 +35,8 @@ export default function Campaigns({
   onAddCampaign, 
   onDeleteCampaign,
   onDeleteCampaignsByTag,
+  onStartCampaignSend,
+  logs,
   campaignTags,
   onDeleteTag,
   onRenameTag,
@@ -45,6 +48,7 @@ export default function Campaigns({
   const [editingCampaign, setEditingCampaign] = useState<Campaign | null>(null);
   const [confirmClearTag, setConfirmClearTag] = useState<string | null>(null);
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
+  const [expandedMaintenanceId, setExpandedMaintenanceId] = useState<string | null>(null);
   
   // Tab to switch between normal campaigns and scheduled campaigns
   const [campaignTypeTab, setCampaignTypeTab] = useState<'normal' | 'scheduled'>('normal');
@@ -670,7 +674,24 @@ export default function Campaigns({
                   </div>
                   
                   {/* Actions */}
-                  <div className="flex items-center sm:pr-2 min-w-fit shrink-0">
+                  <div className="flex items-center gap-2 sm:pr-2 min-w-fit shrink-0">
+                    <button
+                      id={`track-campaign-${camp.id}`}
+                      onClick={(e) => { 
+                        e.stopPropagation(); 
+                        setExpandedMaintenanceId(expandedMaintenanceId === camp.id ? null : camp.id);
+                      }}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${
+                        expandedMaintenanceId === camp.id
+                          ? 'bg-red-600 border-red-500 text-white shadow-lg shadow-red-600/20'
+                          : 'bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-white hover:border-neutral-600'
+                      }`}
+                      title="Maintenance Track"
+                    >
+                      <Play className={`w-3.5 h-3.5 ${camp.status === 'sending' ? 'animate-pulse' : ''}`} />
+                      <span className="hidden sm:inline">TRACK</span>
+                    </button>
+
                     <button
                       id={`edit-campaign-${camp.id}`}
                       onClick={(e) => { e.stopPropagation(); handleEditClick(camp); }}
@@ -689,6 +710,84 @@ export default function Campaigns({
                     </button>
                   </div>
                 </div>
+
+                {/* Maintenance Track Expansion */}
+                <AnimatePresence>
+                  {expandedMaintenanceId === camp.id && (
+                    <motion.div
+                      initial={{ height: 0, opacity: 0, marginTop: 0 }}
+                      animate={{ height: 'auto', opacity: 1, marginTop: 16 }}
+                      exit={{ height: 0, opacity: 0, marginTop: 0 }}
+                      className="w-full overflow-hidden"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="bg-black/40 border border-neutral-800 rounded-xl p-5 flex flex-col gap-5">
+                        <div className="flex items-center justify-between border-b border-neutral-800/50 pb-3">
+                          <div className="flex items-center gap-3">
+                            <div className="p-2 bg-red-600/10 rounded-lg">
+                              <CheckCircle className="w-4 h-4 text-red-500" />
+                            </div>
+                            <div>
+                              <h4 className="text-sm font-bold text-white uppercase tracking-tight">Maintenance Track Feed</h4>
+                              <p className="text-[10px] text-neutral-500 font-mono">Live SMTP Diagnostics for "{camp.name}"</p>
+                            </div>
+                          </div>
+                          
+                          <div className="flex items-center gap-4">
+                            {camp.status === 'draft' && (
+                              <button
+                                onClick={() => onStartCampaignSend?.(camp.id)}
+                                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black uppercase tracking-widest rounded-lg transition-all shadow-lg shadow-emerald-900/20 flex items-center gap-2"
+                              >
+                                <Send className="w-3 h-3" />
+                                Initiate Dispatch
+                              </button>
+                            )}
+                            <div className="flex flex-col items-end">
+                              <span className="text-[10px] text-neutral-500 font-mono uppercase tracking-widest">Active Status</span>
+                              <span className={`text-[10px] font-black uppercase tracking-tighter ${
+                                camp.status === 'completed' ? 'text-emerald-500' :
+                                camp.status === 'sending' ? 'text-blue-500 animate-pulse' :
+                                camp.status === 'paused' ? 'text-amber-500' : 'text-neutral-400'
+                              }`}>
+                                {camp.status} [{progressPercent}%]
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Tracker Logs */}
+                        <div className="bg-neutral-950/50 border border-neutral-800/50 rounded-lg p-3 max-h-48 overflow-y-auto custom-scrollbar flex flex-col gap-1.5 font-mono">
+                          {logs.filter(l => l.campaignId === camp.id || (l.campaignName === camp.name && !l.campaignId)).length > 0 ? (
+                            logs.filter(l => l.campaignId === camp.id || (l.campaignName === camp.name && !l.campaignId)).reverse().map((log, idx) => (
+                              <div key={idx} className="flex justify-between items-start gap-4 text-[10px] border-b border-neutral-800/30 pb-1.5 last:border-0">
+                                <div className="flex items-center gap-2 truncate">
+                                  <span className="text-neutral-600">[{new Date(log.timestamp).toLocaleTimeString([], { hour12: false })}]</span>
+                                  <span className="text-neutral-300 truncate">SENT: {log.recipient}</span>
+                                </div>
+                                <span className={`font-black tracking-widest ${log.status === 'success' ? 'text-emerald-500' : 'text-red-500'}`}>
+                                  {log.status === 'success' ? 'OK' : 'FAIL'}
+                                </span>
+                              </div>
+                            ))
+                          ) : (
+                            <div className="py-8 text-center flex flex-col items-center gap-2">
+                              <Loader2 className="w-5 h-5 text-neutral-800" />
+                              <p className="text-[10px] text-neutral-600 uppercase tracking-widest">Awaiting local handshake authorization...</p>
+                            </div>
+                          )}
+                        </div>
+
+                        {camp.status === 'sending' && (
+                          <div className="flex items-center gap-2 px-3 py-2 bg-blue-500/5 border border-blue-500/10 rounded-lg">
+                            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping" />
+                            <span className="text-[10px] font-bold text-blue-500 uppercase tracking-widest">Dispatching Batch... Keep window active for optimal throughput.</span>
+                          </div>
+                        )}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </motion.div>
             );
           })}

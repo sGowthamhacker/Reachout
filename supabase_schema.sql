@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS public.logs (
     id TEXT PRIMARY KEY,
     recipient TEXT NOT NULL,
     subject TEXT,
+    "campaignId" TEXT,
     "campaignName" TEXT,
     status TEXT DEFAULT 'pending',
     timestamp TIMESTAMPTZ DEFAULT NOW(),

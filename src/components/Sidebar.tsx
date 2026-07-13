@@ -40,7 +40,7 @@ export default function Sidebar({ activeTab, setActiveTab, theme, toggleTheme, o
     { id: 'campaigns', label: 'Campaigns', icon: Send },
     { id: 'mx-valid', label: 'MX Validator', icon: ShieldCheck },
     { id: 'templates', label: 'Templates', icon: FileCode },
-    { id: 'messages', label: 'Messages', icon: MessageSquare },
+    { id: 'messages', label: 'Messages', icon: MessageSquare, premium: true },
     { id: 'setup-guide', label: 'Setup Guide', icon: BookOpen },
     { id: 'logs', label: 'Send Logs', icon: History, adminOnly: true },
     { id: 'validation-logs', label: 'Validation Logs', icon: CheckCircle2, adminOnly: true }
@@ -59,7 +59,7 @@ export default function Sidebar({ activeTab, setActiveTab, theme, toggleTheme, o
           {menuItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
-            const isLocked = !isConnected && item.id !== 'smtp' && item.id !== 'setup-guide';
+            const isLocked = !isConnected && userRole !== 'user' && item.id !== 'smtp' && item.id !== 'setup-guide';
 
             return (
               <button
@@ -83,6 +83,10 @@ export default function Sidebar({ activeTab, setActiveTab, theme, toggleTheme, o
                 <span>{item.label}</span>
                 {isLocked ? (
                   <Lock className="w-3.5 h-3.5 ml-auto text-neutral-600" />
+                ) : (item as any).premium && userRole === 'user' ? (
+                  <span className="ml-auto flex items-center gap-1 text-[9px] bg-amber-500/10 text-amber-500 px-1.5 py-0.5 rounded font-mono border border-amber-500/20 uppercase font-bold tracking-wider">
+                    <Lock className="w-2.5 h-2.5" /> PRO
+                  </span>
                 ) : item.id === 'compose' ? (
                   <span className="ml-auto text-[10px] bg-red-500/10 text-red-500 px-1.5 py-0.5 rounded font-mono border border-red-500/20">
                     LIVE

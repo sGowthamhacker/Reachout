@@ -32,6 +32,7 @@ interface MXValidatorProps {
   addToast: (message: string, type: 'success' | 'error') => void;
   fetchWithAuth?: (url: string, options?: RequestInit) => Promise<Response>;
   onForwardToCompose?: (emails: string[]) => void;
+  theme?: 'dark' | 'light';
 }
 
 interface ValidationResult {
@@ -49,7 +50,8 @@ export default function MXValidator({
   onAddValidationLogs,
   addToast,
   fetchWithAuth = fetch,
-  onForwardToCompose
+  onForwardToCompose,
+  theme = 'dark'
 }: MXValidatorProps) {
   // Initial states from localStorage
   const initFromStorage = <T,>(key: string, defaultVal: T): T => {
@@ -300,15 +302,17 @@ export default function MXValidator({
       
       {/* Left Input Pane */}
       <div className="xl:col-span-2 flex flex-col gap-6">
-        <div className="bg-[#111111] border border-neutral-800 p-6 rounded-2xl shadow-xl flex flex-col gap-4">
+        <div className={`p-6 rounded-2xl shadow-xl flex flex-col gap-4 border ${
+          theme === 'light' ? 'bg-white border-slate-200' : 'bg-[#111111] border-neutral-800'
+        }`}>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="p-2 bg-red-500/10 rounded-lg text-red-500">
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-white font-medium text-lg">MX Mailserver Check</h3>
-                <p className="text-neutral-500 text-xs">Verify if domain name accepts emails natively</p>
+                <h3 className={`font-medium text-lg ${theme === 'light' ? 'text-slate-900' : 'text-white'}`}>MX Mailserver Check</h3>
+                <p className={`text-xs ${theme === 'light' ? 'text-slate-500' : 'text-neutral-500'}`}>Verify if domain name accepts emails natively</p>
               </div>
             </div>
             
@@ -321,7 +325,11 @@ export default function MXValidator({
                 setSelectedEmails([]);
                 addToast('Validator form cleared.', 'success');
               }}
-              className="text-xs text-neutral-500 hover:text-white transition-colors px-3 py-1.5 border border-neutral-700 hover:bg-neutral-800 rounded-lg flex items-center gap-1.5"
+              className={`text-xs transition-colors px-3 py-1.5 border rounded-lg flex items-center gap-1.5 ${
+                theme === 'light' 
+                  ? 'text-slate-500 border-slate-200 hover:bg-slate-50 hover:text-slate-900' 
+                  : 'text-neutral-500 border-neutral-700 hover:bg-neutral-800 hover:text-white'
+              }`}
             >
               <Trash2 className="w-3.5 h-3.5" />
               Clear Form
@@ -329,9 +337,13 @@ export default function MXValidator({
           </div>
 
           <div>
-            <label className="block text-xs font-mono text-zinc-400 mb-2">EMAIL ADDRESS LIST (Separated by comma or new lines)</label>
+            <label className={`block text-xs font-mono mb-2 ${theme === 'light' ? 'text-slate-500' : 'text-zinc-400'}`}>EMAIL ADDRESS LIST (Separated by comma or new lines)</label>
             <textarea
-              className="w-full h-44 bg-neutral-950 border border-neutral-800 rounded-xl p-4 text-sm font-mono text-zinc-300 placeholder-zinc-700 focus:outline-none focus:border-neutral-700 resize-none transition-colors"
+              className={`w-full h-44 rounded-xl p-4 text-sm font-mono resize-none transition-colors border focus:outline-none ${
+                theme === 'light' 
+                  ? 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400 focus:border-slate-300 focus:ring-1 focus:ring-slate-300' 
+                  : 'bg-neutral-950 border-neutral-800 text-zinc-300 placeholder-zinc-700 focus:border-neutral-700'
+              }`}
               placeholder="e.g.&#10;user@gmail.com&#10;customer@example-domain.com, lead@unvalidated.org"
               value={rawEmails}
               onChange={(e) => setRawEmails(e.target.value)}
@@ -360,18 +372,20 @@ export default function MXValidator({
 
         {/* Dynamic Progress Feedback */}
         {isValidating && (
-          <div className="bg-[#111111] border border-neutral-800 p-4 rounded-xl flex items-center gap-4 animate-in fade-in slide-in-from-bottom-2 duration-300">
+          <div className={`p-4 rounded-xl flex items-center gap-4 animate-in fade-in slide-in-from-bottom-2 duration-300 border ${
+            theme === 'light' ? 'bg-white border-slate-200' : 'bg-[#111111] border-neutral-800'
+          }`}>
             <div className="flex-1">
               <div className="flex justify-between items-center mb-1.5">
                 <div className="flex flex-col">
-                  <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest">Resolver Sync in Progress</span>
+                  <span className={`text-[10px] font-bold uppercase tracking-widest ${theme === 'light' ? 'text-slate-500' : 'text-neutral-400'}`}>Resolver Sync in Progress</span>
                   <span className="text-[9px] text-red-500 font-mono animate-pulse truncate max-w-[200px]">Checking: {currentValidatingEmail}</span>
                 </div>
-                <span className="text-[10px] font-mono text-white bg-neutral-800 px-1.5 py-0.5 rounded">
+                <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${theme === 'light' ? 'text-slate-900 bg-slate-100 border border-slate-200' : 'text-white bg-neutral-800'}`}>
                   {Math.round((results.length / parseEmails(rawEmails).length) * 100)}%
                 </span>
               </div>
-              <div className="h-1 bg-neutral-800 rounded-full overflow-hidden">
+              <div className={`h-1 rounded-full overflow-hidden ${theme === 'light' ? 'bg-slate-100' : 'bg-neutral-800'}`}>
                 <motion.div 
                   className="h-full bg-red-500"
                   initial={{ width: 0 }}
@@ -392,8 +406,12 @@ export default function MXValidator({
 
         {/* Live Validation Output (Dynamic Feed) */}
         {(isValidating || results.length > 0) && (
-          <div className="bg-[#050505] border border-neutral-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col">
-            <div className="bg-[#111111] px-4 py-2 border-b border-neutral-800 flex items-center justify-between">
+          <div className={`rounded-2xl overflow-hidden shadow-2xl flex flex-col border ${
+            theme === 'light' ? 'bg-white border-slate-200' : 'bg-[#050505] border-neutral-800'
+          }`}>
+            <div className={`px-4 py-2 border-b flex items-center justify-between ${
+              theme === 'light' ? 'bg-slate-50 border-slate-100' : 'bg-[#111111] border-neutral-800'
+            }`}>
               <div className="flex items-center gap-2">
                 <div className="flex gap-1">
                   <div className="w-2 h-2 rounded-full bg-red-600/30" />
@@ -405,21 +423,23 @@ export default function MXValidator({
               {results.length > 0 && !isValidating && (
                 <button 
                   onClick={() => setResults([])}
-                  className="text-[9px] font-bold text-neutral-500 hover:text-white uppercase"
+                  className={`text-[9px] font-bold uppercase ${theme === 'light' ? 'text-slate-500 hover:text-slate-900' : 'text-neutral-500 hover:text-white'}`}
                 >
                   Clear Results
                 </button>
               )}
             </div>
-            <div className="h-44 overflow-y-auto p-4 font-mono text-[10px] space-y-1.5 custom-scrollbar bg-black/40">
+            <div className={`h-44 overflow-y-auto p-4 font-mono text-[10px] space-y-1.5 custom-scrollbar ${
+              theme === 'light' ? 'bg-slate-50/50 text-slate-800' : 'bg-black/40'
+            }`}>
               {results.length === 0 && isValidating && (
                 <div className="text-zinc-700 animate-pulse">Initializing DNS handshake sequence...</div>
               )}
               {results.map((r, i) => (
                 <div key={i} className="flex items-center gap-2 animate-in fade-in slide-in-from-left-1 duration-200">
-                  <span className="text-zinc-600">[{new Date().toLocaleTimeString([], { hour12: true })}]</span>
-                  <span className="text-zinc-400 truncate max-w-[120px] sm:max-w-[180px] md:max-w-[240px]">{r.email}</span>
-                  <span className="text-zinc-700">...</span>
+                  <span className={theme === 'light' ? 'text-slate-400' : 'text-zinc-600'}>[{new Date().toLocaleTimeString([], { hour12: true })}]</span>
+                  <span className={`truncate max-w-[120px] sm:max-w-[180px] md:max-w-[240px] ${theme === 'light' ? 'text-slate-700 font-medium' : 'text-zinc-400'}`}>{r.email}</span>
+                  <span className={theme === 'light' ? 'text-slate-300' : 'text-zinc-700'}>...</span>
                   <span className="text-xs font-bold whitespace-nowrap" style={{ color: r.isValid ? '#10b981' : '#ef4444' }}>
                      {r.isValid ? 'OK' : 'ERR'} 
                      <span className="opacity-80 text-[9px] ml-1">[{r.provider?.toUpperCase().replace(/ /g, '_') || 'RESOLVER'}]</span>
@@ -446,9 +466,13 @@ export default function MXValidator({
         {results.length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-fadeIn">
             {/* Valid Group */}
-            <div className="bg-[#111111] border border-emerald-950/80 p-5 rounded-2xl shadow-lg flex flex-col gap-4">
-              <div className="flex justify-between items-center pb-2 border-b border-neutral-800 gap-2">
-                <span className="text-emerald-400 font-medium text-sm flex items-center gap-2">
+            <div className={`p-5 rounded-2xl shadow-lg flex flex-col gap-4 border ${
+              theme === 'light' ? 'bg-white border-emerald-100 shadow-emerald-50' : 'bg-[#111111] border-emerald-950/80 shadow-lg'
+            }`}>
+              <div className={`flex justify-between items-center pb-2 border-b gap-2 ${
+                theme === 'light' ? 'border-slate-100' : 'border-neutral-800'
+              }`}>
+                <span className="text-emerald-500 font-medium text-sm flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4" /> Active Delivery Domain ({validEmails.length})
                 </span>
                 <div className="flex items-center gap-2">
@@ -462,7 +486,11 @@ export default function MXValidator({
                           setSelectedEmails(validEmails);
                         }
                       }}
-                      className="text-[9px] font-mono bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-white px-2 py-1 rounded transition-all active:scale-95 whitespace-nowrap"
+                      className={`text-[9px] font-mono px-2 py-1 rounded transition-all active:scale-95 whitespace-nowrap border ${
+                        theme === 'light' 
+                          ? 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900' 
+                          : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'
+                      }`}
                     >
                       {selectedEmails.length === validEmails.length ? 'DESELECT' : 'SELECT ALL'}
                     </button>
@@ -500,8 +528,12 @@ export default function MXValidator({
                         }}
                         className={`flex justify-between items-center text-xs py-2.5 px-3 border rounded-lg font-mono cursor-pointer transition-all ${
                           isChecked 
-                            ? 'bg-emerald-900/20 border-emerald-500/40 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.05)]' 
-                            : 'bg-neutral-900/40 border-neutral-800/85 text-neutral-500 hover:border-neutral-700'
+                            ? (theme === 'light'
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800 shadow-sm'
+                                : 'bg-emerald-900/20 border-emerald-500/40 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.05)]')
+                            : (theme === 'light'
+                                ? 'bg-slate-50/50 border-slate-150 text-slate-500 hover:border-slate-300'
+                                : 'bg-neutral-900/40 border-neutral-800/85 text-neutral-500 hover:border-neutral-700')
                         }`}
                       >
                         <div className="flex items-center gap-2.5 truncate">
@@ -510,7 +542,9 @@ export default function MXValidator({
                             animate={{ scale: isChecked ? 1 : 0.95 }}
                             transition={{ type: "spring", stiffness: 500, damping: 15 }}
                             className={`w-4 h-4 rounded border flex items-center justify-center transition-all shrink-0 ${
-                              isChecked ? 'bg-emerald-500 border-emerald-400 text-white' : 'border-neutral-700 bg-neutral-950'
+                              isChecked 
+                                ? 'bg-emerald-500 border-emerald-400 text-white' 
+                                : (theme === 'light' ? 'border-slate-200 bg-white' : 'border-neutral-700 bg-neutral-950')
                             }`}
                           >
                             {isChecked && (
@@ -527,17 +561,21 @@ export default function MXValidator({
                               </motion.svg>
                             )}
                           </motion.div>
-                          <span className="truncate text-neutral-200">{email}</span>
+                          <span className={`truncate ${theme === 'light' ? 'text-slate-800 font-medium' : 'text-neutral-200'}`}>{email}</span>
                           {record.provider && (
-                            <span className={`px-1.5 py-0.5 rounded text-[8.5px] border whitespace-nowrap bg-neutral-950 ${
-                              isChecked ? 'border-emerald-500/30 text-emerald-500/70' : 'border-neutral-800 text-neutral-600'
+                            <span className={`px-1.5 py-0.5 rounded text-[8.5px] border whitespace-nowrap ${
+                              theme === 'light'
+                                ? (isChecked ? 'bg-emerald-100/50 border-emerald-200 text-emerald-700' : 'bg-slate-100 border-slate-200 text-slate-500')
+                                : (isChecked ? 'bg-neutral-950 border-emerald-500/30 text-emerald-500/70' : 'bg-neutral-950 border-neutral-800 text-neutral-600')
                             }`}>
                               [{record.provider}]
                             </span>
                           )}
                         </div>
                         <span className={`shrink-0 ml-2 text-[9.5px] uppercase px-1.5 py-0.5 rounded transition-colors font-sans font-bold ${
-                          isChecked ? 'bg-emerald-500/20 text-emerald-400' : 'bg-neutral-800 text-neutral-500'
+                          isChecked 
+                            ? (theme === 'light' ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-500/20 text-emerald-400') 
+                            : (theme === 'light' ? 'bg-slate-100 text-slate-400' : 'bg-neutral-800 text-neutral-500')
                         }`}>
                           {isChecked ? 'Active' : 'Skip'}
                         </span>
@@ -549,9 +587,13 @@ export default function MXValidator({
             </div>
 
             {/* Invalid Group */}
-            <div className="bg-[#111111] border border-red-950/80 p-5 rounded-2xl shadow-lg flex flex-col gap-4">
-              <div className="flex justify-between items-center pb-2 border-b border-neutral-800">
-                <span className="text-red-400 font-medium text-sm flex items-center gap-2">
+            <div className={`p-5 rounded-2xl shadow-lg flex flex-col gap-4 border ${
+              theme === 'light' ? 'bg-white border-red-100 shadow-red-50' : 'bg-[#111111] border-red-950/80 shadow-lg'
+            }`}>
+              <div className={`flex justify-between items-center pb-2 border-b ${
+                theme === 'light' ? 'border-slate-100' : 'border-neutral-800'
+              }`}>
+                <span className="text-red-500 font-medium text-sm flex items-center gap-2">
                   <AlertCircle className="w-4 h-4" /> Rejected/Unreachable ({invalidEmails.length})
                 </span>
                 <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-red-500/10 border border-red-500/20 text-red-500 text-[10px] font-black uppercase ring-4 ring-red-500/5">
@@ -569,19 +611,27 @@ export default function MXValidator({
               ) : (
                 <div className="max-h-60 overflow-y-auto space-y-2 pr-1 custom-scrollbar">
                   {invalidEmails.map((record, idx) => (
-                    <div key={idx} className="flex flex-col gap-1 py-2 px-3 bg-red-950/10 border border-red-900/10 rounded-lg text-red-300 font-mono text-xs">
+                    <div key={idx} className={`flex flex-col gap-1 py-2 px-3 border rounded-lg font-mono text-xs ${
+                      theme === 'light' 
+                        ? 'bg-red-50/50 border-red-100 text-red-700' 
+                        : 'bg-red-950/10 border-red-900/10 text-red-300'
+                    }`}>
                       <div className="flex justify-between items-center">
                         <div className="flex gap-2 items-center truncate">
                           <span className="truncate max-w-[70%]">{record.email}</span>
                           {record.provider && (
-                            <span className="px-1.5 py-0.5 rounded text-[8.5px] border whitespace-nowrap bg-neutral-950 border-red-900/30 text-red-500/70">
+                            <span className={`px-1.5 py-0.5 rounded text-[8.5px] border whitespace-nowrap ${
+                              theme === 'light'
+                                ? 'bg-red-100/50 border-red-200 text-red-600'
+                                : 'bg-neutral-950 border-red-900/30 text-red-500/70'
+                            }`}>
                               [{record.provider}]
                             </span>
                           )}
                         </div>
                         <span className="shrink-0 ml-2 text-[9.5px] uppercase text-red-400 bg-red-900/20 px-1 rounded">FAIL</span>
                       </div>
-                      <span className="text-[10px] text-zinc-500">Reason: {record.reason || 'DNS timeout'}</span>
+                      <span className={`text-[10px] ${theme === 'light' ? 'text-slate-500' : 'text-zinc-500'}`}>Reason: {record.reason || 'DNS timeout'}</span>
                     </div>
                   ))}
                 </div>
@@ -593,7 +643,9 @@ export default function MXValidator({
 
       {/* Right Sequence / Confirm Dispatch panel */}
       <div className="flex flex-col gap-6">
-        <div className="relative bg-[#0b0b0b] border border-neutral-800/90 p-6 rounded-2xl shadow-2xl flex flex-col gap-6 overflow-hidden">
+        <div className={`relative p-6 rounded-2xl shadow-2xl flex flex-col gap-6 overflow-hidden border ${
+          theme === 'light' ? 'bg-white border-slate-200 shadow-slate-100' : 'bg-[#0b0b0b] border-neutral-800/90 shadow-2xl'
+        }`}>
           {/* Subtle top decorative ambient light bar */}
           <div className="absolute top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-red-500 via-rose-500 to-red-600 opacity-80" />
           
@@ -603,8 +655,8 @@ export default function MXValidator({
                 <Inbox className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-white font-semibold text-base tracking-wide">Outbound Control</h3>
-                <p className="text-neutral-500 text-[10px] uppercase tracking-widest font-semibold mt-0.5">Pipeline Dispatcher</p>
+                <h3 className={`font-semibold text-base tracking-wide ${theme === 'light' ? 'text-slate-900' : 'text-white'}`}>Outbound Control</h3>
+                <p className={`text-[10px] uppercase tracking-widest font-semibold mt-0.5 ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Pipeline Dispatcher</p>
               </div>
             </div>
             {selectedEmails.length > 0 && (
@@ -614,20 +666,32 @@ export default function MXValidator({
             )}
           </div>
 
-          <p className="text-xs text-neutral-400 leading-relaxed bg-neutral-900/40 p-3 rounded-xl border border-neutral-800/40">
+          <p className={`text-xs leading-relaxed p-3 rounded-xl border ${
+            theme === 'light' 
+              ? 'text-slate-600 bg-slate-50 border-slate-150' 
+              : 'text-neutral-400 bg-neutral-900/40 border-neutral-800/40'
+          }`}>
             Convert verified mail servers into live delivery pipes. System enforces filtering to maintain 100% spam-score safety ratings.
           </p>
 
           <div className="space-y-5">
             {/* Step 1 */}
-            <div className="group relative bg-neutral-900/30 p-4 rounded-xl border border-neutral-800/85 transition-all hover:border-neutral-700/50">
+            <div className={`group relative p-4 rounded-xl transition-all border ${
+              theme === 'light' 
+                ? 'bg-slate-50/50 border-slate-150 hover:border-slate-300' 
+                : 'bg-neutral-900/30 border-neutral-800/85 hover:border-neutral-700/50'
+            }`}>
               <div className="flex items-center gap-2 mb-2">
                 <span className="text-[10px] font-mono text-red-500 bg-red-500/10 w-4 h-4 rounded-full flex items-center justify-center font-bold">1</span>
-                <span className="text-[11px] font-semibold tracking-wider text-neutral-300 uppercase">CHOOSE EMAIL TEMPLATE</span>
+                <span className={`text-[11px] font-semibold tracking-wider uppercase ${theme === 'light' ? 'text-slate-700' : 'text-neutral-300'}`}>CHOOSE EMAIL TEMPLATE</span>
               </div>
               <div className="relative">
                 <select
-                  className="w-full bg-neutral-950 border border-neutral-800/80 rounded-lg text-xs font-mono text-zinc-300 p-2.5 pr-8 focus:outline-none focus:border-neutral-600 cursor-pointer appearance-none transition-all"
+                  className={`w-full rounded-lg text-xs font-mono p-2.5 pr-8 focus:outline-none cursor-pointer appearance-none transition-all border ${
+                    theme === 'light' 
+                      ? 'bg-white border-slate-200 text-slate-800 focus:border-slate-300' 
+                      : 'bg-neutral-950 border-neutral-800/80 text-zinc-300 focus:border-neutral-600'
+                  }`}
                   value={selectedTemplateId}
                   onChange={(e) => setSelectedTemplateId(e.target.value)}
                   disabled={sendingState === 'sending'}
@@ -645,23 +709,29 @@ export default function MXValidator({
               </div>
 
               {selectedTemplate && (
-                <div className="mt-2.5 p-2.5 bg-neutral-950/60 border border-neutral-800/80 rounded-lg flex flex-col gap-1">
-                  <span className="text-[8px] font-mono text-neutral-500 uppercase tracking-widest font-bold">Subject Line</span>
-                  <span className="text-xs text-neutral-300 truncate font-mono">{selectedTemplate.subject}</span>
+                <div className={`mt-2.5 p-2.5 border rounded-lg flex flex-col gap-1 ${
+                  theme === 'light' ? 'bg-white border-slate-150' : 'bg-neutral-950/60 border-neutral-800/80'
+                }`}>
+                  <span className={`text-[8px] font-mono uppercase tracking-widest font-bold ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Subject Line</span>
+                  <span className={`text-xs truncate font-mono ${theme === 'light' ? 'text-slate-700 font-medium' : 'text-neutral-300'}`}>{selectedTemplate.subject}</span>
                 </div>
               )}
             </div>
 
             {/* Step 2 */}
-            <div className="bg-neutral-900/30 p-4 rounded-xl border border-neutral-800/85">
+            <div className={`p-4 rounded-xl border ${
+              theme === 'light' ? 'bg-slate-50/50 border-slate-150' : 'bg-neutral-900/30 border-neutral-800/85'
+            }`}>
               <div className="flex items-center gap-2 mb-2">
                 <span className="text-[10px] font-mono text-red-500 bg-red-500/10 w-4 h-4 rounded-full flex items-center justify-center font-bold">2</span>
-                <span className="text-[11px] font-semibold tracking-wider text-neutral-300 uppercase">SMTP TRANSMISSION PIPE</span>
+                <span className={`text-[11px] font-semibold tracking-wider uppercase ${theme === 'light' ? 'text-slate-700' : 'text-neutral-300'}`}>SMTP TRANSMISSION PIPE</span>
               </div>
-              <div className="p-3 bg-neutral-950 border border-neutral-800/80 rounded-lg flex justify-between items-center">
+              <div className={`p-3 rounded-lg flex justify-between items-center border ${
+                theme === 'light' ? 'bg-white border-slate-150' : 'bg-neutral-950 border-neutral-800/80'
+              }`}>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-xs font-mono text-zinc-300 truncate font-semibold">{smtpSettings?.senderName || 'Default Name'}</span>
-                  <span className="text-[10px] text-zinc-500 font-mono truncate">{smtpSettings?.gmailAddress || 'No config yet'}</span>
+                  <span className={`text-xs font-mono truncate font-semibold ${theme === 'light' ? 'text-slate-800' : 'text-zinc-300'}`}>{smtpSettings?.senderName || 'Default Name'}</span>
+                  <span className={`text-[10px] font-mono truncate ${theme === 'light' ? 'text-slate-400' : 'text-zinc-500'}`}>{smtpSettings?.gmailAddress || 'No config yet'}</span>
                 </div>
                 <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[9px] font-mono font-bold">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -672,9 +742,13 @@ export default function MXValidator({
 
             {/* Recipients Summary */}
             {selectedEmails.length > 0 && (
-              <div className="bg-neutral-900/10 p-3 rounded-xl border border-neutral-800/50 flex flex-col gap-1.5">
+              <div className={`p-3 rounded-xl flex flex-col gap-1.5 border ${
+                theme === 'light' ? 'bg-slate-50/30 border-slate-150' : 'bg-neutral-900/10 border-neutral-800/50'
+              }`}>
                 <span className="text-[9px] font-mono text-neutral-500 uppercase tracking-widest font-bold">Active Recipients list</span>
-                <div className="text-xs text-neutral-300 font-mono break-all max-h-16 overflow-y-auto custom-scrollbar p-1.5 bg-black/20 rounded border border-neutral-800/30">
+                <div className={`text-xs font-mono break-all max-h-16 overflow-y-auto custom-scrollbar p-1.5 rounded border ${
+                  theme === 'light' ? 'bg-white border-slate-150 text-slate-700' : 'bg-black/20 border-neutral-800/30 text-neutral-300'
+                }`}>
                   {selectedEmails.join(', ')}
                 </div>
               </div>
@@ -682,11 +756,15 @@ export default function MXValidator({
           </div>
 
           {confirmSend ? (
-            <div className="flex flex-col gap-3 p-4 bg-amber-500/5 border border-amber-500/20 rounded-xl animate-fadeIn">
+            <div className={`flex flex-col gap-3 p-4 border rounded-xl animate-fadeIn ${
+              theme === 'light' ? 'bg-amber-50/50 border-amber-200' : 'bg-amber-500/5 border-amber-500/20'
+            }`}>
               <div className="flex items-start gap-2.5">
-                <AlertCircle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                <span className="text-xs text-amber-300 font-mono leading-relaxed">
-                  Confirm bulk outreach transmission to <span className="font-bold text-amber-400">{selectedEmails.length}</span> checked recipients?
+                <AlertCircle className={`w-4 h-4 shrink-0 mt-0.5 ${theme === 'light' ? 'text-amber-600' : 'text-amber-500'}`} />
+                <span className={`text-xs font-mono leading-relaxed ${
+                  theme === 'light' ? 'text-amber-800' : 'text-amber-300'
+                }`}>
+                  Confirm bulk outreach transmission to <span className={`font-bold ${theme === 'light' ? 'text-amber-900' : 'text-amber-400'}`}>{selectedEmails.length}</span> checked recipients?
                 </span>
               </div>
               <div className="flex gap-2">
@@ -701,7 +779,11 @@ export default function MXValidator({
                 <button
                   type="button"
                   onClick={() => setConfirmSend(false)}
-                  className="flex-1 py-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-semibold text-xs rounded-lg cursor-pointer transition-all"
+                  className={`flex-1 py-2 font-semibold text-xs rounded-lg cursor-pointer transition-all ${
+                    theme === 'light' 
+                      ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' 
+                      : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300'
+                  }`}
                 >
                   Cancel
                 </button>
@@ -723,7 +805,11 @@ export default function MXValidator({
                   setConfirmSend(true);
                 }}
                 disabled={selectedEmails.length === 0 || !selectedTemplateId || sendingState === 'sending'}
-                className="w-full h-11 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 disabled:from-neutral-800 disabled:to-neutral-800 disabled:border-neutral-700 disabled:opacity-40 disabled:hover:scale-100 disabled:cursor-not-allowed text-white font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all hover:scale-[1.01] active:scale-[0.99] shadow-lg shadow-red-950/20 text-xs tracking-wider uppercase"
+                className={`w-full h-11 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 disabled:cursor-not-allowed text-white font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all hover:scale-[1.01] active:scale-[0.99] text-xs tracking-wider uppercase border ${
+                  theme === 'light'
+                    ? 'disabled:from-slate-100 disabled:to-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:shadow-none shadow-md shadow-red-100/50'
+                    : 'disabled:from-neutral-800 disabled:to-neutral-800 disabled:border-neutral-700 disabled:opacity-40 shadow-lg shadow-red-950/20'
+                }`}
               >
                 {sendingState === 'sending' ? (
                   <>
@@ -748,7 +834,11 @@ export default function MXValidator({
                   onForwardToCompose?.(selectedEmails);
                 }}
                 disabled={selectedEmails.length === 0 || sendingState === 'sending'}
-                className="w-full h-11 bg-neutral-900 hover:bg-neutral-800 disabled:opacity-40 disabled:cursor-not-allowed text-neutral-300 hover:text-white font-medium rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all border border-neutral-800 hover:border-neutral-700 text-xs"
+                className={`w-full h-11 disabled:opacity-40 disabled:cursor-not-allowed font-medium rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all border text-xs ${
+                  theme === 'light' 
+                    ? 'bg-white hover:bg-slate-50 border-slate-200 text-slate-700 hover:text-slate-900' 
+                    : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 hover:border-neutral-700 text-neutral-300 hover:text-white'
+                }`}
               >
                 <Edit3 className="w-4 h-4" />
                 <span>Forward to Compose ({selectedEmails.length})</span>
@@ -759,16 +849,22 @@ export default function MXValidator({
 
         {/* Local Dispatch Log Trackers */}
         {logsList.length > 0 && (
-          <div className="bg-[#111111] border border-neutral-800 p-5 rounded-2xl shadow-xl flex flex-col gap-3 animate-fadeIn max-h-72 overflow-y-auto custom-scrollbar">
-            <h4 className="text-xs font-mono text-zinc-400 border-b border-neutral-800 pb-2 flex items-center justify-between">
+          <div className={`p-5 rounded-2xl shadow-xl flex flex-col gap-3 animate-fadeIn max-h-72 overflow-y-auto custom-scrollbar border ${
+            theme === 'light' ? 'bg-white border-slate-200 shadow-slate-100' : 'bg-[#111111] border-neutral-800 shadow-xl'
+          }`}>
+            <h4 className={`text-xs font-mono border-b pb-2 flex items-center justify-between ${
+              theme === 'light' ? 'text-slate-500 border-slate-100' : 'text-zinc-400 border-neutral-800'
+            }`}>
               <span>DISPATCH LOGS</span>
               <span className="text-[10px] text-zinc-600">({logsList.filter(l => l.status === 'success').length} OK)</span>
             </h4>
             <div className="space-y-1.5">
               {logsList.map((log) => (
-                <div key={log.id} className="flex justify-between items-center text-[10px] font-mono p-2 rounded bg-neutral-950/50 border border-neutral-800">
-                  <span className="truncate max-w-[65%] text-zinc-400">{log.recipient}</span>
-                  <span className={log.status === 'success' ? 'text-emerald-400' : 'text-red-400'}>
+                <div key={log.id} className={`flex justify-between items-center text-[10px] font-mono p-2 rounded border ${
+                  theme === 'light' ? 'bg-slate-50/50 border-slate-150 text-slate-700' : 'bg-neutral-950/50 border-neutral-800 text-zinc-400'
+                }`}>
+                  <span className="truncate max-w-[65%]">{log.recipient}</span>
+                  <span className={log.status === 'success' ? 'text-emerald-500' : 'text-red-500'}>
                     {log.status === 'success' ? 'SENT' : 'ERR'}
                   </span>
                 </div>

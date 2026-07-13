@@ -46,7 +46,9 @@ export interface SendLog {
   id: string;
   recipient: string;
   subject: string;
+  campaignId?: string;
   campaignName: string;
+  launchId?: string; // Unique ID for each campaign run/launch
   status: 'success' | 'failed' | 'pending';
   timestamp: string;
   error?: string;
