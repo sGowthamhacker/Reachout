@@ -403,6 +403,7 @@ export default function Compose({
 
   // Draft saved state feedback
   const [isDraftSaving, setIsDraftSaving] = useState(false);
+  const [isSending, setIsSending] = useState(false);
   const [showDraftFeedback, setShowDraftFeedback] = useState(false);
 
   // Character Count
@@ -498,7 +499,13 @@ export default function Compose({
     addToast(scheduledDate ? 'Campaign scheduled successfully' : 'Campaign added to dispatch queue', 'success');
 
     if (!scheduledDate) {
+      setIsSending(true);
       onStartCampaignSend(newCampaign);
+      setTimeout(() => {
+        setIsSending(false);
+        handleComposeReset();
+      }, 1500);
+      return; // Delay reset until animation finishes
     }
     
     handleComposeReset();
@@ -982,11 +989,11 @@ export default function Compose({
               <button
                 type="submit"
                 id="send-campaign-btn"
-                disabled={isDraftSaving}
+                disabled={isDraftSaving || isSending}
                 className="w-full sm:w-auto flex justify-center items-center gap-2 py-2 px-6 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-red-600 text-white text-sm font-medium shadow-sm transition-all duration-200 cursor-pointer"
               >
-                {scheduledDate ? <CalendarClock className="w-4 h-4" /> : <Send className="w-4 h-4 animate-pulse" />}
-                <span>{scheduledDate ? 'Schedule Campaign' : 'Launch Campaign'}</span>
+                {isSending ? <Loader2 className="w-4 h-4 animate-spin" /> : (scheduledDate ? <CalendarClock className="w-4 h-4" /> : <Send className="w-4 h-4 animate-pulse" />)}
+                <span>{isSending ? 'Launching...' : (scheduledDate ? 'Schedule Campaign' : 'Launch Campaign')}</span>
               </button>
             </div>
           </form>

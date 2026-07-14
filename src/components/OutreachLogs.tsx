@@ -4,6 +4,7 @@
  */
 
 import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import { 
   History, 
   Trash2, 
@@ -28,14 +29,26 @@ interface OutreachLogsProps {
   campaigns?: Campaign[];
   onClearLogs: () => Promise<void>;
   onRefreshLogs?: () => Promise<void>;
+  onDeleteLogs?: (logIds: string[]) => Promise<void>;
   addToast: (message: string, type: 'success' | 'error') => void;
 }
 
-export default function OutreachLogs({ logs, campaigns = [], onClearLogs, onRefreshLogs, addToast }: OutreachLogsProps) {
+export default function OutreachLogs({ 
+  logs, 
+  campaigns = [], 
+  onClearLogs, 
+  onRefreshLogs, 
+  onDeleteLogs,
+  addToast 
+}: OutreachLogsProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'success' | 'failed'>('all');
   const [isClearing, setIsClearing] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isDeletingSelected, setIsDeletingSelected] = useState(false);
+  const [selectedLogIds, setSelectedLogIds] = useState<string[]>([]);
+  const [selectionModeActive, setSelectionModeActive] = useState(false);
+  const [longPressTimeout, setLongPressTimeout] = useState<any>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
   
@@ -99,6 +112,18 @@ export default function OutreachLogs({ logs, campaigns = [], onClearLogs, onRefr
     setCurrentPage(1);
   }, [searchTerm, statusFilter, logTab, sortOrder]);
 
+  // Reset selected items when filters, tab, search, or page changes
+  React.useEffect(() => {
+    setSelectedLogIds([]);
+  }, [searchTerm, statusFilter, logTab, sortOrder, currentPage]);
+
+  // Turn off selection mode when selection is empty
+  React.useEffect(() => {
+    if (selectedLogIds.length === 0) {
+      setSelectionModeActive(false);
+    }
+  }, [selectedLogIds]);
+
   const totalPages = Math.ceil(filteredLogs.length / itemsPerPage);
   const indexOfLastItem = currentPage * itemsPerPage;
   const indexOfFirstItem = indexOfLastItem - itemsPerPage;
@@ -142,6 +167,12 @@ export default function OutreachLogs({ logs, campaigns = [], onClearLogs, onRefr
             <span className="text-xs bg-red-500/10 text-red-500 border border-red-500/20 px-2.5 py-1 rounded font-medium">
               {filteredLogs.length} Total
             </span>
+            {logTab === 'sent' && !selectionModeActive && (
+              <span className="text-[10px] sm:text-xs text-neutral-400 bg-neutral-950/40 border border-neutral-800/80 px-2.5 py-1 rounded-full flex items-center gap-1.5 font-medium select-none shadow-sm">
+                <span className="w-1.5 h-1.5 rounded-full bg-red-500/80 animate-pulse" />
+                <span>Hold click row to select multiple</span>
+              </span>
+            )}
           </div>
           <p className="text-xs sm:text-sm text-neutral-400 mt-1">Real-time receipt diagnostics for past outreach sessions.</p>
         </div>
@@ -261,11 +292,85 @@ export default function OutreachLogs({ logs, campaigns = [], onClearLogs, onRefr
         )}
       </div>
 
+      {/* Bulk Actions Banner */}
+      <AnimatePresence>
+        {selectedLogIds.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, height: 0, y: -10 }}
+            animate={{ opacity: 1, height: 'auto', y: 0 }}
+            exit={{ opacity: 0, height: 0, y: -10 }}
+            className="bg-red-950/20 border border-red-900/30 p-4 rounded-xl flex items-center justify-between gap-4 overflow-hidden"
+          >
+            <div className="flex items-center gap-3">
+              <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse animate-duration-1000" />
+              <span className="text-sm font-semibold text-red-400">
+                {selectedLogIds.length} {selectedLogIds.length === 1 ? 'log' : 'logs'} selected
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setSelectedLogIds([])}
+                className="px-3 py-1.5 hover:bg-neutral-800 text-neutral-400 hover:text-white rounded-lg text-xs font-semibold cursor-pointer transition-all"
+              >
+                Clear Selection
+              </button>
+              <button
+                onClick={async () => {
+                  if (onDeleteLogs) {
+                    setIsDeletingSelected(true);
+                    try {
+                      await onDeleteLogs(selectedLogIds);
+                      setSelectedLogIds([]);
+                    } catch (err) {
+                      addToast('Failed to delete selected logs', 'error');
+                    } finally {
+                      setIsDeletingSelected(false);
+                    }
+                  }
+                }}
+                disabled={isDeletingSelected}
+                className="px-4 py-1.5 bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white rounded-lg text-xs font-black uppercase tracking-wider flex items-center gap-1.5 shadow-lg shadow-red-950/20 cursor-pointer transition-all"
+              >
+                {isDeletingSelected ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Selected</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Table */}
       <div className="bg-neutral-900 border border-neutral-800 rounded-xl overflow-x-auto" id="logs-table-card">
         <table className="w-full text-left text-sm text-neutral-400 min-w-[700px]">
           <thead>
             <tr className="border-b border-neutral-800 text-xs font-medium text-neutral-400 bg-neutral-900/50">
+              {logTab === 'sent' && selectionModeActive && (
+                <th className="p-4 w-12 text-center animate-fadeIn">
+                  <input
+                    type="checkbox"
+                    checked={currentLogs.length > 0 && currentLogs.every(log => selectedLogIds.includes(log.id))}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        const newSelected = Array.from(new Set([...selectedLogIds, ...currentLogs.map(l => l.id)]));
+                        setSelectedLogIds(newSelected);
+                      } else {
+                        const currentIds = currentLogs.map(l => l.id);
+                        setSelectedLogIds(selectedLogIds.filter(id => !currentIds.includes(id)));
+                      }
+                    }}
+                    className="w-4 h-4 rounded border-neutral-700 bg-neutral-800 text-red-500 focus:ring-red-500 focus:ring-offset-neutral-900 cursor-pointer"
+                  />
+                </th>
+              )}
               <th className="p-4 min-w-[180px]">RECIPIENT</th>
               <th className="p-4 min-w-[240px]">SUBJECT / ERROR</th>
               <th className="p-4 min-w-[120px]">CAMPAIGN</th>
@@ -284,69 +389,176 @@ export default function OutreachLogs({ logs, campaigns = [], onClearLogs, onRefr
                 </button>
               </th>
               <th className="p-4 min-w-[100px] text-right">STATUS</th>
+              {logTab === 'sent' && <th className="p-4 w-16 text-right">ACTIONS</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-800">
+            <AnimatePresence mode="popLayout">
             {currentLogs.length > 0 ? (
-              currentLogs.map(log => (
-                <tr key={log.id} className="hover:bg-neutral-800/50 transition-colors">
-                  <td className="p-4 flex items-center gap-2 text-white font-medium max-w-[240px]">
-                    <Mail className="w-4 h-4 text-neutral-500 shrink-0" />
-                    <span className="truncate" title={log.recipient}>{log.recipient}</span>
-                  </td>
-                  <td className="p-4">
-                    <span className="text-neutral-300 block truncate max-w-[240px] sm:max-w-xs md:max-w-md" title={log.subject}>
-                      {log.subject}
-                    </span>
-                    {log.error && (
-                      <span className="text-xs text-red-500 italic block mt-1 whitespace-normal break-words max-w-[320px]">
-                        🚨 {log.error}
-                      </span>
+              currentLogs.map(log => {
+                const isSelected = selectedLogIds.includes(log.id);
+
+                const handleStart = (e: React.MouseEvent | React.TouchEvent) => {
+                  if (logTab !== 'sent') return;
+                  if (longPressTimeout) clearTimeout(longPressTimeout);
+
+                  const timeout = setTimeout(() => {
+                    setSelectionModeActive(true);
+                    setSelectedLogIds(prev => {
+                      if (!prev.includes(log.id)) {
+                        return [...prev, log.id];
+                      }
+                      return prev;
+                    });
+                    if (navigator.vibrate) {
+                      navigator.vibrate(50);
+                    }
+                  }, 600);
+                  setLongPressTimeout(timeout);
+                };
+
+                const handleEnd = () => {
+                  if (longPressTimeout) {
+                    clearTimeout(longPressTimeout);
+                    setLongPressTimeout(null);
+                  }
+                };
+
+                const handleClick = (e: React.MouseEvent) => {
+                  if (logTab !== 'sent') return;
+                  
+                  if (selectionModeActive) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setSelectedLogIds(prev => {
+                      if (prev.includes(log.id)) {
+                        return prev.filter(id => id !== log.id);
+                      } else {
+                        return [...prev, log.id];
+                      }
+                    });
+                  }
+                };
+
+                return (
+                  <motion.tr 
+                    layout
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, x: -10, scale: 0.98, filter: 'blur(4px)', transition: { duration: 0.2 } }}
+                    key={log.id} 
+                    onMouseDown={handleStart}
+                    onMouseUp={handleEnd}
+                    onMouseLeave={handleEnd}
+                    onTouchStart={handleStart}
+                    onTouchEnd={handleEnd}
+                    onTouchCancel={handleEnd}
+                    onTouchMove={handleEnd}
+                    onClick={handleClick}
+                    className={`transition-colors select-none ${
+                      logTab === 'sent' ? 'cursor-pointer' : ''
+                    } ${
+                      isSelected 
+                        ? 'bg-red-500/10 hover:bg-red-500/15 border-l-2 border-red-500' 
+                        : 'hover:bg-neutral-800/50'
+                    }`}
+                  >
+                    {logTab === 'sent' && selectionModeActive && (
+                      <td className="p-4 text-center w-12 animate-fadeIn" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => {
+                            if (isSelected) {
+                              setSelectedLogIds(selectedLogIds.filter(id => id !== log.id));
+                            } else {
+                              setSelectedLogIds([...selectedLogIds, log.id]);
+                            }
+                          }}
+                          className="w-4 h-4 rounded border-neutral-700 bg-neutral-800 text-red-500 focus:ring-red-500 focus:ring-offset-neutral-900 cursor-pointer"
+                        />
+                      </td>
                     )}
-                  </td>
-                  <td className="p-4 text-xs truncate max-w-[150px]" title={log.campaignName || 'Manual'}>
-                    {log.campaignName || 'Manual'}
-                  </td>
-                  <td className="p-4 text-neutral-500 text-xs whitespace-nowrap">
-                    {new Date(log.timestamp).toLocaleString([], { dateStyle: 'short', timeStyle: 'short', hour12: true })}
-                  </td>
-                  <td className="p-4 text-right whitespace-nowrap">
-                    <div className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-black border tracking-wider shadow-sm transition-all duration-300 ${
-                      log.status.toLowerCase() === 'success' 
-                        ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20 ring-4 ring-emerald-500/5' 
-                        : log.status.toLowerCase() === 'pending'
-                        ? 'bg-amber-500/10 text-amber-500 border-amber-500/20 ring-4 ring-amber-500/5'
-                        : 'bg-red-500/10 text-red-500 border-red-500/20 ring-4 ring-red-500/5'
-                    }`}>
-                      <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm ${
+                    <td className="p-4 flex items-center gap-2 text-white font-medium max-w-[240px]">
+                      <Mail className="w-4 h-4 text-neutral-500 shrink-0" />
+                      <span className="truncate" title={log.recipient}>{log.recipient}</span>
+                    </td>
+                    <td className="p-4">
+                      <span className="text-neutral-300 block truncate max-w-[240px] sm:max-w-xs md:max-w-md" title={log.subject}>
+                        {log.subject}
+                      </span>
+                      {log.error && (
+                        <span className="text-xs text-red-500 italic block mt-1 whitespace-normal break-words max-w-[320px]">
+                          🚨 {log.error}
+                        </span>
+                      )}
+                    </td>
+                    <td className="p-4 text-xs truncate max-w-[150px]" title={log.campaignName || 'Manual'}>
+                      {log.campaignName || 'Manual'}
+                    </td>
+                    <td className="p-4 text-neutral-500 text-xs whitespace-nowrap">
+                      {new Date(log.timestamp).toLocaleString([], { dateStyle: 'short', timeStyle: 'short', hour12: true })}
+                    </td>
+                    <td className="p-4 text-right whitespace-nowrap">
+                      <div className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-black border tracking-wider shadow-sm transition-all duration-300 ${
                         log.status.toLowerCase() === 'success' 
-                          ? 'bg-emerald-500' 
+                          ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20 ring-4 ring-emerald-500/5' 
                           : log.status.toLowerCase() === 'pending'
-                          ? 'bg-amber-500'
-                          : 'bg-red-500'
+                          ? 'bg-amber-500/10 text-amber-500 border-amber-500/20 ring-4 ring-amber-500/5'
+                          : 'bg-red-500/10 text-red-500 border-red-500/20 ring-4 ring-red-500/5'
                       }`}>
-                         {log.status.toLowerCase() === 'success' ? (
-                             <svg className="w-2 h-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
-                                 <polyline points="20 6 9 17 4 12" />
-                             </svg>
-                         ) : log.status.toLowerCase() === 'pending' ? (
-                             <Clock className="w-2.5 h-2.5" strokeWidth={5} />
-                         ) : (
-                             <svg className="w-2 h-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
-                                 <path d="M18 6L6 18M6 6l12 12" />
-                             </svg>
-                         )}
+                        <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm ${
+                          log.status.toLowerCase() === 'success' 
+                            ? 'bg-emerald-500' 
+                            : log.status.toLowerCase() === 'pending'
+                            ? 'bg-amber-500'
+                            : 'bg-red-500'
+                        }`}>
+                           {log.status.toLowerCase() === 'success' ? (
+                               <svg className="w-2 h-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
+                                   <polyline points="20 6 9 17 4 12" />
+                               </svg>
+                           ) : log.status.toLowerCase() === 'pending' ? (
+                               <Clock className="w-2.5 h-2.5" strokeWidth={5} />
+                           ) : (
+                               <svg className="w-2 h-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
+                                   <path d="M18 6L6 18M6 6l12 12" />
+                               </svg>
+                           )}
+                        </div>
+                        <span className="uppercase">{log.status}</span>
                       </div>
-                      <span className="uppercase">{log.status}</span>
-                    </div>
-                  </td>
-                </tr>
-              ))
+                    </td>
+                    {logTab === 'sent' && (
+                      <td className="p-4 text-right w-16" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          onClick={async () => {
+                            if (onDeleteLogs) {
+                              try {
+                                await onDeleteLogs([log.id]);
+                              } catch (err) {
+                                addToast('Failed to delete log', 'error');
+                              }
+                            }
+                          }}
+                          className="p-1.5 text-neutral-500 hover:text-red-500 hover:bg-red-500/10 rounded-md transition-all cursor-pointer"
+                          title="Delete this log"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    )}
+                  </motion.tr>
+                );
+              })
             ) : (
-              <tr>
-                <td colSpan={5} className="text-center py-12 text-neutral-500">No logs found matching criteria.</td>
+              <tr key="empty-row">
+                <td colSpan={logTab === 'sent' ? (selectionModeActive ? 7 : 6) : 5} className="text-center py-12 text-neutral-500">
+                  No logs found matching criteria.
+                </td>
               </tr>
             )}
+            </AnimatePresence>
           </tbody>
         </table>
       </div>

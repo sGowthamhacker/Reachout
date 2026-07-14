@@ -194,6 +194,22 @@ export default function Messages({ fetchWithAuth, logs = [], smtpSettings, theme
           });
         }
       }
+      if (!bestKey) {
+        const threadKey = `${email}:::Captured Reply:::${normSubject}`;
+        if (!threadMap[threadKey]) {
+          threadMap[threadKey] = {
+            id: threadKey,
+            recipient: t.recipient || "unknown",
+            campaign: t.campaign || "Captured Reply",
+            launchId: undefined,
+            messages: [],
+            status: 'replied',
+            lastMessageAt: '1970-01-01T00:00:00.000Z'
+          };
+        }
+        bestKey = threadKey;
+      }
+
       if (bestKey) {
         threadMap[bestKey].status = 'replied';
         threadMap[bestKey].messages.push({
@@ -358,7 +374,10 @@ export default function Messages({ fetchWithAuth, logs = [], smtpSettings, theme
     if (!matchesSearch) return false;
 
     const unread = isUnread(t);
-    if (activeTab === 'new') return unread;
+    if (activeTab === 'new') {
+      if (t.id === activeThread) return true;
+      return unread;
+    }
     return !unread;
   });
 
@@ -522,7 +541,7 @@ export default function Messages({ fetchWithAuth, logs = [], smtpSettings, theme
       </div>
 
       {/* Thread View */}
-      <div className={`flex-grow flex flex-col min-h-0 ${theme === 'light' ? 'bg-white' : 'bg-neutral-950'} ${!activeThread ? 'hidden md:flex' : 'flex'}`}>
+      <div className={`flex-grow flex flex-col min-h-0 overflow-y-auto ${theme === 'light' ? 'bg-white' : 'bg-neutral-950'} ${!activeThread ? 'hidden md:flex' : 'flex'}`}>
         <AnimatePresence mode="wait">
           {currentThread ? (
             <motion.div 
@@ -607,7 +626,7 @@ export default function Messages({ fetchWithAuth, logs = [], smtpSettings, theme
                               ? 'bg-blue-950/20 border-l-4 border-l-blue-500 shadow-xl shadow-blue-950/10 rounded-2xl rounded-tr-sm' 
                               : 'bg-red-950/20 border-l-4 border-l-red-500/80 shadow-xl shadow-red-950/10 rounded-2xl rounded-tr-sm')
                             : 'bg-green-950/20 border-l-4 border-l-green-500 shadow-xl shadow-green-950/10 rounded-2xl rounded-tl-sm')
-                      } p-4 md:p-5 max-w-[85%] break-words`}>
+                      } p-4 md:p-5 max-w-[85%] break-words min-w-0`}>
                         {msg.subject && (
                           <h4 className={`text-[11px] font-bold mb-2 truncate ${
                             theme === 'light'
@@ -617,7 +636,7 @@ export default function Messages({ fetchWithAuth, logs = [], smtpSettings, theme
                             Subject: {msg.subject}
                           </h4>
                         )}
-                        <p className={`text-[12px] md:text-sm leading-relaxed whitespace-pre-wrap ${
+                        <p className={`text-[12px] md:text-sm leading-relaxed whitespace-pre-wrap w-full ${
                           theme === 'light'
                             ? 'text-slate-900'
                             : (isOutbound ? (isReply ? 'text-blue-50 font-medium' : 'text-red-50/90') : 'text-green-50 font-medium')

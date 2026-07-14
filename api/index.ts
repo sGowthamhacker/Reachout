@@ -10,6 +10,7 @@ import crypto from "crypto";
 import cookieParser from "cookie-parser";
 import imaps from "imap-simple";
 import { simpleParser } from "mailparser";
+import net from "net";
 
 dotenv.config();
 
@@ -340,6 +341,46 @@ app.delete("/api/smtp-logs/:id", requireAuth, async (req, res) => {
   } catch (err: any) {
     res.status(500).json({ status: "error", error: err.message });
   }
+});
+
+// Real-time TCP Ping to SMTP Server
+app.post("/api/ping-smtp", requireAuth, async (req, res) => {
+  const { smtpHost, smtpPort } = req.body;
+  const host = smtpHost || 'smtp.gmail.com';
+  const port = smtpPort ? parseInt(smtpPort) : 587;
+
+  const start = Date.now();
+  const socket = new net.Socket();
+  
+  socket.setTimeout(4000);
+
+  const pingResult = await new Promise<{ success: boolean; latency: number; error?: string }>((resolve) => {
+    socket.connect(port, host, () => {
+      const latency = Date.now() - start;
+      socket.destroy();
+      resolve({ success: true, latency });
+    });
+
+    socket.on('error', (err) => {
+      socket.destroy();
+      resolve({ success: false, latency: Date.now() - start, error: err.message });
+    });
+
+    socket.on('timeout', () => {
+      socket.destroy();
+      resolve({ success: false, latency: Date.now() - start, error: 'Connection Timeout (4000ms)' });
+    });
+  });
+
+  res.json({
+    status: "ok",
+    success: pingResult.success,
+    host,
+    port,
+    latency: pingResult.latency,
+    error: pingResult.error || null,
+    timestamp: new Date().toISOString()
+  });
 });
 
 // Real server-side SMTP Verification utilizing Nodemailer
@@ -899,17 +940,31 @@ app.post("/api/send-email", requireAuth, async (req, res) => {
 app.get("/api/messages/poll", requireAuth, async (req, res) => {
   try {
     const profiles = await getSMTPSettings(res.locals.role, res.locals.email);
-    const primary = profiles?.find((p: any) => p.id === "primary") || (profiles && profiles.length > 0 ? profiles[0] : null);
+    const primary = profiles?.find((p: any) => p.isVerified) || profiles?.find((p: any) => p.id === "primary") || (profiles && profiles.length > 0 ? profiles[0] : null);
 
     if (!primary || !primary.appPassword) {
       return res.status(400).json({ status: "error", error: "SMTP/IMAP not configured with an App Password." });
+    }
+
+    let imapHost = "imap.gmail.com";
+    if (primary.host) {
+      const sh = primary.host.toLowerCase();
+      if (sh.includes("gmail") || sh.includes("google")) {
+        imapHost = "imap.gmail.com";
+      } else if (sh.includes("outlook") || sh.includes("office365") || sh.includes("hotmail")) {
+        imapHost = "outlook.office365.com";
+      } else if (sh.includes("yahoo")) {
+        imapHost = "imap.mail.yahoo.com";
+      } else {
+        imapHost = primary.host.replace(/smtp/i, "imap");
+      }
     }
 
     const config = {
       imap: {
         user: primary.gmailAddress,
         password: primary.appPassword,
-        host: "imap.gmail.com",
+        host: imapHost,
         port: 993,
         tls: true,
         tlsOptions: { rejectUnauthorized: false },
@@ -923,7 +978,9 @@ app.get("/api/messages/poll", requireAuth, async (req, res) => {
     // Fetch emails from the last 7 days
     const delay = 7 * 24 * 3600 * 1000;
     const since = new Date(Date.now() - delay);
-    const searchCriteria = ["ALL", ["SINCE", since.toISOString()]];
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const imapDateStr = `${since.getDate()}-${months[since.getMonth()]}-${since.getFullYear()}`;
+    const searchCriteria = ["ALL", ["SINCE", imapDateStr]];
     const fetchOptions = {
         bodies: [""],
         struct: true,
@@ -942,14 +999,35 @@ app.get("/api/messages/poll", requireAuth, async (req, res) => {
 
         // Very basic thread abstraction
         if (emailContent.from?.value[0]?.address !== primary.gmailAddress) {
-            let cleanText = emailContent.text || emailContent.textAsHtml || "Empty Body";
+            // Try to extract plain text, fallback to HTML stripped of tags
+            let cleanText = emailContent.text || "";
+            let htmlText = emailContent.html || "";
+            
+            // Replace block elements with newlines to preserve structure
+            htmlText = htmlText.replace(/<(p|div|br|h1|h2|h3|li|tr|td|pre)[^>]*>/gi, '\n$&');
+            htmlText = htmlText.replace(/<\/(p|div|br|h1|h2|h3|li|tr|td|pre)[^>]*>/gi, '$&\n');
+
+            // Remove style and script tags and their content
+            htmlText = htmlText.replace(/<(style|script|head)[^>]*>[\s\S]*?<\/\1>/gi, '');
+            // Remove all remaining tags
+            htmlText = htmlText.replace(/<[^>]+>/g, '');
+            // Decode common entities
+            htmlText = htmlText.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+            
+            // Clean up multiple newlines
+            htmlText = htmlText.replace(/\n\s*\n/g, '\n\n').trim();
+            
+            // Prioritize text, only use processed HTML if text is very short
+            if (cleanText.length < 50 && htmlText.length > cleanText.length) {
+                cleanText = htmlText;
+            }
+            
+            cleanText = cleanText.trim() || "Empty Body";
+            
             // Strip common email quoted text block
             const replySplitters = [
               /On\s[\s\S]+?wrote:/i,
-              /From:\s/i,
-              /___+/i,
               /---\s*Original Message\s*---/i,
-              />/
             ];
             
             for (const splitter of replySplitters) {
@@ -959,7 +1037,6 @@ app.get("/api/messages/poll", requireAuth, async (req, res) => {
               }
             }
             
-            cleanText = cleanText.replace(/On\s.+$/im, '').trim();
             // Remove any trailing commas or stray quotes
             cleanText = cleanText.replace(/,\s*$/, '').replace(/^["']|["']$/g, '').trim();
 
@@ -971,7 +1048,7 @@ app.get("/api/messages/poll", requireAuth, async (req, res) => {
                 await supabase.from('notifications').insert({
                   id: notifId,
                   title: `${companyName} Replied`,
-                  message: cleanText.substring(0, 150) + (cleanText.length > 150 ? '...' : ''),
+                  message: cleanText,
                   type: 'reply',
                   isRead: false,
                   "recipientEmail": primary.gmailAddress,

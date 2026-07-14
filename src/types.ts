@@ -75,3 +75,12 @@ export interface AppNotification {
   timestamp: string;
 }
 
+export interface UsageLog {
+  id: string;
+  email: string;
+  type: 'send' | 'validation';
+  provider: string;
+  timestamp: string;
+  details?: string;
+}
+

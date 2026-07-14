@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import { supabase } from './lib/supabase';
 import StatusBadge from './components/StatusBadge';
 import Sidebar from './components/Sidebar';
@@ -24,7 +25,7 @@ import { ConfirmationModal } from './components/ConfirmationModal';
 import AIChatAssistant from './components/AIChatAssistant';
 import SleekLoader from './components/SleekLoader';
 
-import { SMTPSettings, EmailTemplate, Campaign, SendLog, ValidationLog, AppNotification } from './types';
+import { SMTPSettings, EmailTemplate, Campaign, SendLog, ValidationLog, AppNotification, UsageLog } from './types';
 
 import { 
   CheckCircle2, 
@@ -36,9 +37,25 @@ import {
   X,
   Settings,
   LayoutDashboard,
+  Search,
+  Plus,
+  Trash2,
+  Edit3,
+  Filter,
+  CheckCircle,
+  AlertCircle,
+  ExternalLink,
+  ChevronDown,
+  ChevronUp,
+  FileText,
+  MailOpen,
+  Loader2,
+  Clock,
+  ChevronLeft,
+  ChevronRight,
+  Play,
   Send,
   LogOut,
-  Loader2,
   Bell,
   MessageSquare,
   ShieldCheck,
@@ -46,9 +63,9 @@ import {
   Crown,
   Check,
   CreditCard,
-  ArrowRight
+  ArrowRight,
+  CalendarClock
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
 
 const isMXVerificationLog = (log: SendLog) => {
   if (!log || !log.campaignName) return false;
@@ -169,6 +186,12 @@ export default function App() {
     return 'dashboard';
   });
 
+  const [isGlobalSending, setIsGlobalSending] = useState(false);
+  const [globalSendingProgress, setGlobalSendingProgress] = useState(0);
+  const [globalSendingCampaignName, setGlobalSendingCampaignName] = useState("");
+  const [activeSendingCampaignId, setActiveSendingCampaignId] = useState<string | null>(null);
+  const [sendingStatuses, setSendingStatuses] = useState<{ [campaignId: string]: { recipient: string, status: 'sending' | 'success' | 'error' }[] }>({});
+
   // Effect to sync activeTab with URL hash for browser history support (Back/Forward navigation)
   useEffect(() => {
     const handlePopState = () => {
@@ -190,6 +213,13 @@ export default function App() {
       const currentHash = window.location.hash.replace('#', '');
       if (currentHash !== activeTab) {
         window.location.hash = activeTab;
+      }
+      // Reset scroll position when switching tabs
+      const scrollContainer = document.getElementById('main-scroll-container');
+      if (scrollContainer) {
+        scrollContainer.scrollTo({ top: 0, behavior: 'auto' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'auto' });
       }
     }
   }, [activeTab]);
@@ -256,6 +286,7 @@ export default function App() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [logs, setLogs] = useState<SendLog[]>([]);
   const [validationLogs, setValidationLogs] = useState<ValidationLog[]>([]);
+  const [apiUsage, setApiUsage] = useState<UsageLog[]>([]);
   const [campaignTags, setCampaignTags] = useState<string[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
@@ -275,8 +306,8 @@ export default function App() {
     // Check if user is a normal user and daily limit is exceeded
     if (userRole === 'user') {
       const today = new Date().toDateString();
-      const sentToday = logs.filter(log => {
-        return log.timestamp && new Date(log.timestamp).toDateString() === today && log.status === 'success';
+      const sentToday = apiUsage.filter(u => {
+        return u.type === 'send' && u.timestamp && new Date(u.timestamp).toDateString() === today;
       }).length;
       
       if (sentToday >= 25) {
@@ -295,15 +326,28 @@ export default function App() {
     
     // Change status to 'sending' in both local state and cloud DB
     await handleUpdateCampaignProgress(campaign.id, 0, 'sending');
+    setActiveTab('campaigns');
+    
+    // Set global sending state
+    setIsGlobalSending(true);
+    setActiveSendingCampaignId(campaign.id);
+    setGlobalSendingCampaignName(campaign.name);
+    setGlobalSendingProgress(0);
     
     // Asynchronous sending
     (async () => {
       try {
         const recipients = campaign.recipients || [];
         
-        let localSentTodayCount = logs.filter(log => {
-          return log.timestamp && new Date(log.timestamp).toDateString() === new Date().toDateString() && log.status === 'success';
+        let localSentTodayCount = apiUsage.filter(u => {
+          return u.type === 'send' && u.timestamp && new Date(u.timestamp).toDateString() === new Date().toDateString();
         }).length;
+
+        // Initialize status for this campaign
+        setSendingStatuses(prev => ({
+          ...prev,
+          [campaign.id]: recipients.map(r => ({ recipient: r, status: 'sending' }))
+        }));
 
         for (let i = 0; i < recipients.length; i++) {
           if (userRole === 'user' && localSentTodayCount >= 25) {
@@ -317,6 +361,9 @@ export default function App() {
           let errorMsg: string | undefined;
 
           try {
+            // Update progress
+            setGlobalSendingProgress(Math.round(((i + 1) / recipients.length) * 100));
+
             // Determine active template or body content
             let emailSubject = campaign.subject;
             let emailBody = "";
@@ -349,11 +396,26 @@ export default function App() {
             const data = await res.json();
             if (res.ok && data.status === 'ok') {
               isSuccess = true;
+              // Update individual recipient status
+              setSendingStatuses(prev => ({
+                ...prev,
+                [campaign.id]: prev[campaign.id].map((s, index) => index === i ? { ...s, status: 'success' } : s)
+              }));
             } else {
               errorMsg = data.error || 'SMTP Error';
+              // Update individual recipient status
+              setSendingStatuses(prev => ({
+                ...prev,
+                [campaign.id]: prev[campaign.id].map((s, index) => index === i ? { ...s, status: 'error' } : s)
+              }));
             }
           } catch (err: any) {
             errorMsg = err.message || 'Network error';
+            // Update individual recipient status
+            setSendingStatuses(prev => ({
+              ...prev,
+              [campaign.id]: prev[campaign.id].map((s, index) => index === i ? { ...s, status: 'error' } : s)
+            }));
           }
 
           const singleLog: SendLog = {
@@ -392,6 +454,8 @@ export default function App() {
       } catch (err) {
         console.error('Error dispatching campaign:', err);
       } finally {
+        setIsGlobalSending(false);
+        setActiveSendingCampaignId(null);
         processingScheduledCampaignsRef.current.delete(campaign.id);
         setActiveSendingIds(prev => {
           const next = new Set(prev);
@@ -577,6 +641,9 @@ export default function App() {
         const savedValidationLogs = localStorage.getItem(getStorageKey('validationLogs'));
         if (savedValidationLogs) setValidationLogs(JSON.parse(savedValidationLogs));
 
+        const savedApiUsage = localStorage.getItem(getStorageKey('apiUsage'));
+        if (savedApiUsage) setApiUsage(JSON.parse(savedApiUsage));
+
         // Load active SMTP configuration from backend API
         try {
           const res = await fetchWithAuth('/api/smtp-config');
@@ -709,7 +776,17 @@ export default function App() {
         }
 
         try {
-          const { data: notificationsData } = await supabase.from('notifications').select('*').order('timestamp', { ascending: false });
+          const { data: apiUsageData } = await supabase.from('api_usage').select('*').order('timestamp', { ascending: false });
+          if (apiUsageData) {
+            setApiUsage(apiUsageData);
+            saveToStorage('apiUsage', apiUsageData);
+          }
+        } catch (e) {
+          console.log('api_usage table fetch failed (table may not exist yet):', e);
+        }
+
+        try {
+          const { data: notificationsData } = await supabase.from('notifications').select('*').eq('isRead', false).order('timestamp', { ascending: false });
           if (notificationsData) {
             setNotifications(notificationsData.map((n: any) => ({
               id: n.id,
@@ -749,6 +826,7 @@ export default function App() {
     let campaignsSubscription: any = null;
     let templatesSubscription: any = null;
     let validationLogsSubscription: any = null;
+    let apiUsageSubscription: any = null;
     let notificationsSubscription: any = null;
 
     if (userRole !== 'user') {
@@ -793,9 +871,19 @@ export default function App() {
         })
         .subscribe();
 
+      apiUsageSubscription = supabase.channel('public:api_usage')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'api_usage' }, async () => {
+          const { data: apiUsageData } = await supabase.from('api_usage').select('*').order('timestamp', { ascending: false });
+          if (apiUsageData) {
+            setApiUsage(apiUsageData);
+            saveToStorage('apiUsage', apiUsageData);
+          }
+        })
+        .subscribe();
+
       notificationsSubscription = supabase.channel('public:notifications')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, async () => {
-          const { data: notificationsData } = await supabase.from('notifications').select('*').order('timestamp', { ascending: false });
+          const { data: notificationsData } = await supabase.from('notifications').select('*').eq('isRead', false).order('timestamp', { ascending: false });
           if (notificationsData) {
             setNotifications(notificationsData.map((n: any) => ({
               id: n.id,
@@ -818,6 +906,7 @@ export default function App() {
         if (campaignsSubscription) supabase.removeChannel(campaignsSubscription);
         if (templatesSubscription) supabase.removeChannel(templatesSubscription);
         if (validationLogsSubscription) supabase.removeChannel(validationLogsSubscription);
+        if (apiUsageSubscription) supabase.removeChannel(apiUsageSubscription);
         if (notificationsSubscription) supabase.removeChannel(notificationsSubscription);
       }
     };
@@ -1020,12 +1109,48 @@ export default function App() {
     }
   };
 
+  const handleAddApiUsage = async (newUsage: Omit<UsageLog, 'id'>[]) => {
+    const logsWithId: UsageLog[] = newUsage.map(u => ({
+      id: crypto.randomUUID(),
+      email: u.email || userEmail || 'unknown',
+      type: u.type,
+      provider: u.provider,
+      timestamp: u.timestamp || new Date().toISOString(),
+      details: u.details
+    }));
+
+    setApiUsage(prev => {
+      const next = [...logsWithId, ...prev];
+      saveToStorage('apiUsage', next);
+      return next;
+    });
+
+    if (userRole === 'user') return;
+    try {
+      const { error } = await supabase.from('api_usage').insert(logsWithId);
+      if (error) console.error('Insert api_usage failed:', error);
+    } catch (e) {
+      console.log('Insert api_usage failed:', e);
+    }
+  };
+
   const handleAddSendLogs = async (payloadLogs: SendLog[]) => {
     setLogs(prev => {
       const next = [...payloadLogs, ...prev];
       saveToStorage('logs', next);
       return next;
     });
+
+    // Also add to persistent api_usage
+    const usagePayload = payloadLogs.map(log => ({
+      email: userEmail || 'unknown',
+      type: 'send' as const,
+      provider: 'Nodemailer',
+      timestamp: log.timestamp || new Date().toISOString(),
+      details: JSON.stringify({ recipient: log.recipient, campaignId: log.campaignId, status: log.status })
+    }));
+    await handleAddApiUsage(usagePayload);
+
     if (userRole === 'user') return;
     try {
       // Map campaignId to campaign_id if needed, but here we assume the DB column might be named campaignId or campaign_id
@@ -1052,6 +1177,17 @@ export default function App() {
       saveToStorage('validationLogs', next);
       return next;
     });
+
+    // Also add to persistent api_usage
+    const usagePayload = newLogs.map(log => ({
+      email: userEmail || 'unknown',
+      type: 'validation' as const,
+      provider: log.provider || 'EmailAwesome API',
+      timestamp: log.timestamp || new Date().toISOString(),
+      details: JSON.stringify({ email: log.email, isValid: log.isValid })
+    }));
+    await handleAddApiUsage(usagePayload);
+
     if (userRole === 'user') return;
     try {
       const { error } = await supabase.from('validation_logs').insert(newLogs);
@@ -1197,6 +1333,58 @@ export default function App() {
     }
   };
 
+  const handleDeleteLogs = async (logIds: string[]) => {
+    if (userRole === 'user') {
+      setLogs(prev => {
+        const next = prev.filter(log => !logIds.includes(log.id));
+        saveToStorage('logs', next);
+        return next;
+      });
+      addToast(`${logIds.length} log${logIds.length > 1 ? 's' : ''} deleted.`, 'success');
+      return;
+    }
+    try {
+      const { error } = await supabase.from('logs').delete().in('id', logIds);
+      if (error) throw error;
+      
+      setLogs(prev => {
+        const next = prev.filter(log => !logIds.includes(log.id));
+        saveToStorage('logs', next);
+        return next;
+      });
+      addToast(`${logIds.length} log${logIds.length > 1 ? 's' : ''} deleted.`, 'success');
+    } catch (e) {
+      console.error('Delete logs failed:', e);
+      addToast('Failed to delete logs from database: ' + (e as any).message, 'error');
+    }
+  };
+
+  const handleDeleteValidationLogs = async (logIds: string[]) => {
+    if (userRole === 'user') {
+      setValidationLogs(prev => {
+        const next = prev.filter(log => !logIds.includes(log.id));
+        saveToStorage('validationLogs', next);
+        return next;
+      });
+      addToast(`${logIds.length} validation log${logIds.length > 1 ? 's' : ''} deleted.`, 'success');
+      return;
+    }
+    try {
+      const { error } = await supabase.from('validation_logs').delete().in('id', logIds);
+      if (error) throw error;
+      
+      setValidationLogs(prev => {
+        const next = prev.filter(log => !logIds.includes(log.id));
+        saveToStorage('validationLogs', next);
+        return next;
+      });
+      addToast(`${logIds.length} validation log${logIds.length > 1 ? 's' : ''} deleted.`, 'success');
+    } catch (e) {
+      console.error('Delete validation logs failed:', e);
+      addToast('Failed to delete validation logs from database: ' + (e as any).message, 'error');
+    }
+  };
+
   const handleClearValidationSendLogs = async () => {
     if (userRole === 'user') {
       setLogs([]);
@@ -1334,7 +1522,7 @@ export default function App() {
   }
 
   const replyNotifications = notifications.filter(n => {
-    if (!n) return false;
+    if (!n || n.isRead) return false;
     const itemEmail = n.recipientEmail?.trim().toLowerCase();
     const activeEmail = smtpSettings?.gmailAddress?.trim().toLowerCase();
     
@@ -1465,11 +1653,11 @@ export default function App() {
                       <p className={`text-[10px] font-medium ${
                         theme === 'light' ? 'text-slate-500' : 'text-neutral-500'
                       }`}>
-                        {replyNotifications.filter(n => !n.isRead).length} unread response{replyNotifications.filter(n => !n.isRead).length !== 1 ? 's' : ''}
+                        {replyNotifications.length} unread response{replyNotifications.length !== 1 ? 's' : ''}
                       </p>
                     </div>
                     <div className="flex gap-2">
-                      {replyNotifications.filter(n => !n.isRead).length > 0 && (
+                      {replyNotifications.length > 0 && (
                         <button 
                           onClick={handleMarkAllNotificationsAsRead}
                           className="text-[10px] text-violet-500 hover:text-violet-600 font-bold uppercase tracking-wider transition-colors"
@@ -1683,7 +1871,8 @@ export default function App() {
         </div>
 
         {/* Main viewport area - smoothly glides horizontally on desktop to give room without crushing columns */}
-        <motion.main 
+        <motion.main
+          id="main-scroll-container"
           initial={false}
           animate={{
             paddingLeft: isMobile ? '1rem' : (isSidebarOpen ? '18rem' : '2rem'),
@@ -1775,6 +1964,8 @@ export default function App() {
                         onDeleteTag={handleDeleteTag}
                         onRenameTag={handleRenameTag}
                         showConfirm={showConfirm}
+                        sendingStatuses={sendingStatuses}
+                        activeSendingCampaignId={activeSendingCampaignId}
                       />
                     )}
 
@@ -1948,6 +2139,7 @@ export default function App() {
                         campaigns={campaigns}
                         onClearLogs={handleClearLogs} 
                         onRefreshLogs={handleRefreshLogs}
+                        onDeleteLogs={handleDeleteLogs}
                         addToast={addToast}
                       />
                     )}
@@ -1959,6 +2151,7 @@ export default function App() {
                         onClearValidLogs={() => handleClearValidationLogsFiltered(true)}
                         onClearInvalidLogs={() => handleClearValidationLogsFiltered(false)}
                         onClearSendLogs={handleClearValidationSendLogs}
+                        onDeleteValidationLogs={handleDeleteValidationLogs}
                       />
                     )}
 
@@ -1998,6 +2191,7 @@ export default function App() {
                         userRole={userRole}
                         logs={logs}
                         validationLogs={validationLogs}
+                        apiUsage={apiUsage}
                         onClearLogs={handleClearLogs}
                         onClearValidationSendLogs={handleClearValidationSendLogs}
                         onClearValidationLogsFiltered={handleClearValidationLogsFiltered}
@@ -2023,6 +2217,7 @@ export default function App() {
             <span className="text-center sm:text-left">© 2026 CampSec. All rights reserved.</span>
           </footer>
           <Toasts toasts={toasts} removeToast={removeToast} />
+
           <AIChatAssistant 
             fetchWithAuth={fetchWithAuth} 
             theme={theme} 

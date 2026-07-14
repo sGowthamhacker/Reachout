@@ -207,12 +207,21 @@ export default function Templates({
                         <button type="button" onClick={addCategory} className="bg-red-600 px-3 py-2 rounded-lg text-white text-sm">Add</button>
                       </div>
                       <div className="space-y-2">
+                        <AnimatePresence>
                         {customCategories.map(cat => (
-                          <div key={cat} className="flex justify-between items-center bg-neutral-900 p-2 rounded text-sm text-neutral-300">
+                          <motion.div 
+                            layout
+                            initial={{ opacity: 0, height: 0, scale: 0.9 }}
+                            animate={{ opacity: 1, height: 'auto', scale: 1 }}
+                            exit={{ opacity: 0, height: 0, scale: 0.8, filter: 'blur(4px)', transition: { duration: 0.2 } }}
+                            key={cat} 
+                            className="flex justify-between items-center bg-neutral-900 p-2 rounded text-sm text-neutral-300"
+                          >
                             {cat}
                             <button type="button" onClick={() => deleteCategory(cat)} className="text-neutral-500 hover:text-red-500"><Trash2 className="w-4 h-4"/></button>
-                          </div>
+                          </motion.div>
                         ))}
+                        </AnimatePresence>
                       </div>
                     </div>
                   )}
@@ -317,13 +326,18 @@ export default function Templates({
 
             {/* 3-Column Grid of templates */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" id="templates-grid-3col">
-              {templates.map(t => (
-                <div 
-                  key={t.id}
-                  id={`template-card-${t.id}`}
-                  className="bg-neutral-900 border border-neutral-800 rounded-xl p-6 hover:border-neutral-700 transition group flex flex-col justify-between"
-                >
-                  <div className="space-y-4 mb-4">
+              <AnimatePresence mode="popLayout">
+                {templates.map(t => (
+                  <motion.div 
+                    layout
+                    initial={{ opacity: 0, scale: 0.9 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.8, filter: 'blur(5px)', transition: { duration: 0.2 } }}
+                    key={t.id}
+                    id={`template-card-${t.id}`}
+                    className="bg-neutral-900 border border-neutral-800 rounded-xl p-6 hover:border-neutral-700 transition group flex flex-col justify-between"
+                  >
+                    <div className="space-y-4 mb-4">
                     {/* Category badge */}
                     <div className="flex justify-between items-start mb-4">
                       <span className="px-2.5 py-1 bg-red-500/10 text-red-500 rounded text-xs font-medium border border-red-500/20">
@@ -369,8 +383,9 @@ export default function Templates({
                     <span>{t.body.split(/\s+/).length} words</span>
                     <span className="truncate max-w-[120px]" title={t.subject}>{t.subject}</span>
                   </div>
-                </div>
+                </motion.div>
               ))}
+              </AnimatePresence>
 
               {templates.length === 0 && (
                 <div className="col-span-1 md:col-span-2 lg:col-span-3 text-center py-16 bg-neutral-900 border border-neutral-800 rounded-xl border-dashed">

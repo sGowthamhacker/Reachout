@@ -16,7 +16,7 @@ import {
   RefreshCw, 
   Layers 
 } from 'lucide-react';
-import { SendLog, ValidationLog } from '../types';
+import { SendLog, ValidationLog, UsageLog } from '../types';
 
 interface SettingsControlProps {
   theme: 'light' | 'dark';
@@ -26,6 +26,7 @@ interface SettingsControlProps {
   userRole?: 'admin' | 'user';
   logs?: SendLog[];
   validationLogs?: ValidationLog[];
+  apiUsage?: UsageLog[];
   onClearLogs?: () => Promise<void>;
   onClearValidationSendLogs?: () => Promise<void>;
   onClearValidationLogsFiltered?: (isValidLogs: boolean) => Promise<void>;
@@ -39,6 +40,7 @@ export default function SettingsControl({
   userRole = 'admin',
   logs = [],
   validationLogs = [],
+  apiUsage = [],
   onClearLogs,
   onClearValidationSendLogs,
   onClearValidationLogsFiltered
@@ -318,6 +320,8 @@ export default function SettingsControl({
 
             const safeLogs = logs || [];
             const safeValLogs = validationLogs || [];
+            const safeUsage = apiUsage || [];
+            const hasUsageTable = safeUsage.length > 0;
 
             const isLogInPeriod = (logTimestamp: string | null | undefined) => {
               if (!logTimestamp) return false;
@@ -347,28 +351,68 @@ export default function SettingsControl({
 
             const filteredLogs = safeLogs.filter(log => isLogInPeriod(log.timestamp));
             const filteredValLogs = safeValLogs.filter(log => isLogInPeriod(log.timestamp));
+            const filteredUsage = safeUsage.filter(u => isLogInPeriod(u.timestamp));
 
-            const sentTodayCount = filteredLogs.length;
-            const sentTodaySuccess = filteredLogs.filter(log => log.status === 'success').length;
-            const sentTodayFailed = filteredLogs.filter(log => log.status === 'failed').length;
-            const totalSentCount = safeLogs.length;
+            const sentTodayCount = hasUsageTable
+              ? filteredUsage.filter(u => u.type === 'send').length
+              : filteredLogs.length;
 
-            const validatedTodayCount = filteredValLogs.length;
-            const validatedTodaySuccess = filteredValLogs.filter(log => log.isValid).length;
-            const validatedTodayFailed = filteredValLogs.filter(log => !log.isValid).length;
-            const totalValCount = safeValLogs.length;
-            const totalValSuccess = safeValLogs.filter(log => log.isValid).length;
-            const totalValFailed = safeValLogs.filter(log => !log.isValid).length;
+            const sentTodaySuccess = hasUsageTable
+              ? filteredUsage.filter(u => u.type === 'send' && (!u.details || !u.details.includes('"status":"failed"'))).length
+              : filteredLogs.filter(log => log.status === 'success').length;
+
+            const sentTodayFailed = hasUsageTable
+              ? filteredUsage.filter(u => u.type === 'send' && u.details && u.details.includes('"status":"failed"')).length
+              : filteredLogs.filter(log => log.status === 'failed').length;
+
+            const totalSentCount = hasUsageTable
+              ? safeUsage.filter(u => u.type === 'send').length
+              : safeLogs.length;
+
+            const validatedTodayCount = hasUsageTable
+              ? filteredUsage.filter(u => u.type === 'validation').length
+              : filteredValLogs.length;
+
+            const validatedTodaySuccess = hasUsageTable
+              ? filteredUsage.filter(u => u.type === 'validation' && (!u.details || !u.details.includes('"isValid":false'))).length
+              : filteredValLogs.filter(log => log.isValid).length;
+
+            const validatedTodayFailed = hasUsageTable
+              ? filteredUsage.filter(u => u.type === 'validation' && u.details && u.details.includes('"isValid":false')).length
+              : filteredValLogs.filter(log => !log.isValid).length;
+
+            const totalValCount = hasUsageTable
+              ? safeUsage.filter(u => u.type === 'validation').length
+              : safeValLogs.length;
+
+            const totalValSuccess = hasUsageTable
+              ? safeUsage.filter(u => u.type === 'validation' && (!u.details || !u.details.includes('"isValid":false'))).length
+              : safeValLogs.filter(log => log.isValid).length;
+
+            const totalValFailed = hasUsageTable
+              ? safeUsage.filter(u => u.type === 'validation' && u.details && u.details.includes('"isValid":false')).length
+              : safeValLogs.filter(log => !log.isValid).length;
 
             const getProviderCounts = (providerName: string) => {
-              const allTimeLogs = safeValLogs.filter(log => log.provider === providerName);
-              const periodLogs = allTimeLogs.filter(log => isLogInPeriod(log.timestamp));
-              return {
-                allTime: allTimeLogs.length,
-                periodCount: periodLogs.length,
-                success: periodLogs.filter(log => log.isValid).length,
-                failed: periodLogs.filter(log => !log.isValid).length,
-              };
+              if (hasUsageTable) {
+                const allTimeUsage = safeUsage.filter(u => u.type === 'validation' && u.provider === providerName);
+                const periodUsage = allTimeUsage.filter(u => isLogInPeriod(u.timestamp));
+                return {
+                  allTime: allTimeUsage.length,
+                  periodCount: periodUsage.length,
+                  success: periodUsage.filter(u => !u.details || !u.details.includes('"isValid":false')).length,
+                  failed: periodUsage.filter(u => u.details && u.details.includes('"isValid":false')).length,
+                };
+              } else {
+                const allTimeLogs = safeValLogs.filter(log => log.provider === providerName);
+                const periodLogs = allTimeLogs.filter(log => isLogInPeriod(log.timestamp));
+                return {
+                  allTime: allTimeLogs.length,
+                  periodCount: periodLogs.length,
+                  success: periodLogs.filter(log => log.isValid).length,
+                  failed: periodLogs.filter(log => !log.isValid).length,
+                };
+              }
             };
 
             const mailboxLayerStats = getProviderCounts("MailboxLayer API");

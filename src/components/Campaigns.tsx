@@ -27,6 +27,8 @@ interface CampaignsProps {
     confirmText?: string;
     variant?: 'danger' | 'warning' | 'info';
   }) => void;
+  sendingStatuses: { [campaignId: string]: { recipient: string, status: 'sending' | 'success' | 'error' }[] };
+  activeSendingCampaignId: string | null;
 }
 
 export default function Campaigns({ 
@@ -40,7 +42,9 @@ export default function Campaigns({
   campaignTags,
   onDeleteTag,
   onRenameTag,
-  showConfirm
+  showConfirm,
+  sendingStatuses,
+  activeSendingCampaignId
 }: CampaignsProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedFilter, setSelectedFilter] = useState<string>('All Sets');
@@ -50,6 +54,12 @@ export default function Campaigns({
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
   const [expandedMaintenanceId, setExpandedMaintenanceId] = useState<string | null>(null);
   
+  React.useEffect(() => {
+    if (activeSendingCampaignId) {
+      setExpandedMaintenanceId(activeSendingCampaignId);
+    }
+  }, [activeSendingCampaignId]);
+
   // Tab to switch between normal campaigns and scheduled campaigns
   const [campaignTypeTab, setCampaignTypeTab] = useState<'normal' | 'scheduled'>('normal');
 
@@ -565,7 +575,8 @@ export default function Campaigns({
         )}
 
         {/* List of Campaigns */}
-        <div className="flex-1 overflow-y-auto" id="campaigns-grid-layout">
+        <div className="flex-1 overflow-y-auto px-2 pb-12 flex flex-col gap-3" id="campaigns-grid-layout">
+          <AnimatePresence mode="popLayout">
           {currentCampaigns.map((camp) => {
             let labelText = 'Needs Warming';
             let bgBar = 'bg-red-500';
@@ -584,12 +595,69 @@ export default function Campaigns({
 
             return (
               <motion.div variants={itemVariants}
+                layout
+                exit={{ opacity: 0, scale: 0.95, height: 0, marginTop: 0, marginBottom: 0, filter: 'blur(5px)', transition: { duration: 0.3 } }}
                 key={camp.id} 
                 id={`campaign-card-${camp.id}`}
-                className="p-6 border-b border-neutral-800 hover:bg-neutral-800/20 transition-colors flex flex-col md:flex-row md:items-center gap-6 group cursor-pointer"
-                onClick={() => setViewingCampaign(camp)}
+                className={`transition-all duration-300 cursor-pointer block w-full p-5 rounded-xl border ${
+                  camp.status === 'sending' 
+                     ? 'border-blue-500/30 bg-blue-500/5 shadow-[0_0_20px_rgba(59,130,246,0.05)]' 
+                     : 'border-neutral-800/60 bg-neutral-900/40 hover:bg-neutral-800/80 hover:border-neutral-700/80 hover:shadow-xl hover:shadow-black/20 group'
+                }`}
+                onClick={() => {
+                  if (camp.status !== 'sending') setViewingCampaign(camp);
+                }}
               >
-                <div className="flex-1">
+                <AnimatePresence mode="wait">
+                  {camp.status === 'sending' ? (
+                    <motion.div
+                      key="dispatching-view"
+                      initial={{ opacity: 0, scale: 0.98 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.98 }}
+                      transition={{ duration: 0.3 }}
+                      className="flex flex-col gap-4 w-full"
+                    >
+                      <div className="flex items-center justify-between px-4 py-3 border rounded-lg overflow-hidden relative bg-blue-500/5 border-blue-500/10">
+                        <motion.div 
+                          className="absolute inset-0 bg-blue-500/5"
+                          initial={{ x: '-100%' }}
+                          animate={{ x: '100%' }}
+                          transition={{ repeat: Infinity, duration: 1.5, ease: "linear" }}
+                        />
+                        <div className="flex items-center gap-3">
+                          <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping" />
+                          <span className="text-xs font-black uppercase tracking-widest relative z-10 text-blue-500">
+                            Dispatching: {camp.name}
+                          </span>
+                        </div>
+                        <span className="text-sm font-black relative z-10 text-blue-500">{progressPercent || 0}%</span>
+                      </div>
+                      
+                      {sendingStatuses[camp.id] && (
+                        <div className="bg-neutral-950/50 border border-neutral-800/50 rounded-lg p-4 max-h-64 overflow-y-auto custom-scrollbar flex flex-col gap-2 font-mono w-full">
+                          {sendingStatuses[camp.id].map((status, index) => (
+                            <div key={index} className="flex justify-between items-center text-[11px] text-neutral-400 gap-4 flex-wrap border-b border-neutral-800/30 pb-2 last:border-0 last:pb-0">
+                              <span className="truncate flex-1">{status.recipient}</span>
+                              <span className={`shrink-0 font-bold ${status.status === 'success' ? 'text-emerald-500' : status.status === 'error' ? 'text-red-500' : 'text-blue-500 animate-pulse'}`}>
+                                {status.status === 'success' ? '200 OK' : status.status === 'error' ? 'ERROR' : 'Sending...'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      key="normal-view"
+                      initial={{ opacity: 0, scale: 0.98 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.98 }}
+                      transition={{ duration: 0.3 }}
+                      className="w-full flex flex-col gap-6"
+                    >
+                      <div className="flex flex-col md:flex-row md:items-center gap-6 w-full">
+                        <div className="flex-1">
                   <div className="flex items-center gap-3 mb-2">
                     <h3 className="text-lg font-bold text-white group-hover:text-red-500 transition-colors tracking-tight">
                       {camp.name}
@@ -597,8 +665,6 @@ export default function Campaigns({
                         <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black border tracking-widest uppercase ring-4 transition-all duration-300 ${
                       camp.status === 'completed'
                         ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20 ring-emerald-500/5'
-                        : camp.status === 'sending'
-                        ? 'bg-blue-500/10 text-blue-500 border-blue-500/20 ring-blue-500/5 animate-pulse'
                         : camp.status === 'paused'
                         ? 'bg-amber-500/10 text-amber-500 border-amber-500/20 ring-amber-500/5'
                         : camp.scheduledAt
@@ -607,7 +673,6 @@ export default function Campaigns({
                     }`}>
                         <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-white shrink-0 ${
                              camp.status === 'completed' ? 'bg-emerald-500' : 
-                             camp.status === 'sending' ? 'bg-blue-500' :
                              camp.status === 'paused' ? 'bg-amber-500' : 
                              camp.scheduledAt ? 'bg-purple-500' : 'bg-neutral-600'
                         }`}>
@@ -615,8 +680,6 @@ export default function Campaigns({
                                 <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
                                     <polyline points="20 6 9 17 4 12" />
                                 </svg>
-                            ) : camp.status === 'sending' ? (
-                                <Loader2 className="w-2.5 h-2.5 animate-spin" />
                             ) : camp.status === 'paused' ? (
                                 <Clock className="w-2.5 h-2.5" strokeWidth={4} />
                             ) : camp.scheduledAt ? (
@@ -637,11 +700,11 @@ export default function Campaigns({
                 </div>
 
                 {/* Expanded Metrics for List View */}
-                <div className="flex flex-col sm:flex-row sm:items-center items-start gap-6 sm:gap-8 w-full md:w-auto md:min-w-[320px] lg:min-w-[400px] flex-shrink-0">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6 w-full md:w-auto flex-shrink-0">
                   {/* Progress Meter */}
-                  <div className="w-full sm:flex-1">
+                  <div className="w-full sm:w-32">
                     <div className="flex justify-between items-center mb-1.5">
-                      <span className="text-xs font-medium text-neutral-400">Current Progress</span>
+                      <span className="text-xs font-medium text-neutral-400">Progress</span>
                       <span className="text-xs font-bold text-white">{progressPercent}%</span>
                     </div>
                     <div className="w-full bg-neutral-800 rounded-full h-1.5 overflow-hidden">
@@ -650,13 +713,12 @@ export default function Campaigns({
                         style={{ width: `${progressPercent}%` }}
                       />
                     </div>
-                    <p className="text-[10px] text-neutral-500 mt-1 uppercase tracking-wider">{camp.sentCount} of {camp.totalRecipients} sent</p>
                   </div>
 
                   {/* Open Rate */}
                   <div className="w-full sm:w-32">
                     <div className="flex justify-between items-center mb-1.5">
-                      <span className="text-xs font-medium text-neutral-400">Open Rate</span>
+                      <span className="text-xs font-medium text-neutral-400">Open</span>
                       <span className="text-xs font-bold text-white">{camp.openRate}%</span>
                     </div>
                     <div className="w-full bg-neutral-800 rounded-full h-1.5 overflow-hidden">
@@ -665,16 +727,10 @@ export default function Campaigns({
                         style={{ width: `${camp.openRate}%` }}
                       />
                     </div>
-                    <p className={`text-[10px] mt-1 font-bold uppercase tracking-wide ${
-                      camp.openRate >= 80 ? 'text-yellow-500' :
-                      camp.openRate >= 50 ? 'text-green-500' : 'text-red-500'
-                    }`}>
-                      {labelText}
-                    </p>
                   </div>
                   
                   {/* Actions */}
-                  <div className="flex items-center gap-2 sm:pr-2 min-w-fit shrink-0">
+                  <div className="flex items-center gap-2 mt-2 sm:mt-0 sm:pr-2 min-w-fit shrink-0">
                     <button
                       id={`track-campaign-${camp.id}`}
                       onClick={(e) => { 
@@ -688,7 +744,7 @@ export default function Campaigns({
                       }`}
                       title="Maintenance Track"
                     >
-                      <Play className={`w-3.5 h-3.5 ${camp.status === 'sending' ? 'animate-pulse' : ''}`} />
+                      <Play className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">TRACK</span>
                     </button>
 
@@ -710,8 +766,9 @@ export default function Campaigns({
                     </button>
                   </div>
                 </div>
+              </div>
 
-                {/* Maintenance Track Expansion */}
+              {/* Maintenance Track Expansion */}
                 <AnimatePresence>
                   {expandedMaintenanceId === camp.id && (
                     <motion.div
@@ -722,75 +779,78 @@ export default function Campaigns({
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="bg-black/40 border border-neutral-800 rounded-xl p-5 flex flex-col gap-5">
-                        <div className="flex items-center justify-between border-b border-neutral-800/50 pb-3">
-                          <div className="flex items-center gap-3">
-                            <div className="p-2 bg-red-600/10 rounded-lg">
-                              <CheckCircle className="w-4 h-4 text-red-500" />
+                        <motion.div
+                          initial={{ opacity: 0, y: 20 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.5, delay: 0.1 }}
+                          className="flex flex-col gap-5"
+                        >
+                          <div className="flex items-center justify-between border-b border-neutral-800/50 pb-3">
+                            <div className="flex items-center gap-3">
+                              <div className="p-2 bg-red-600/10 rounded-lg">
+                                <CheckCircle className="w-4 h-4 text-red-500" />
+                              </div>
+                              <div>
+                                <h4 className="text-sm font-bold text-white uppercase tracking-tight">Maintenance Track Feed</h4>
+                                <p className="text-[10px] text-neutral-500 font-mono">Live SMTP Diagnostics for "{camp.name}"</p>
+                              </div>
                             </div>
-                            <div>
-                              <h4 className="text-sm font-bold text-white uppercase tracking-tight">Maintenance Track Feed</h4>
-                              <p className="text-[10px] text-neutral-500 font-mono">Live SMTP Diagnostics for "{camp.name}"</p>
+                            
+                            <div className="flex items-center gap-4">
+                              {camp.status === 'draft' && (
+                                <button
+                                  onClick={() => onStartCampaignSend?.(camp.id)}
+                                  className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black uppercase tracking-widest rounded-lg transition-all shadow-lg shadow-emerald-900/20 flex items-center gap-2"
+                                >
+                                  <Send className="w-3 h-3" />
+                                  Initiate Dispatch
+                                </button>
+                              )}
+                              <div className="flex flex-col items-end">
+                                <span className="text-[10px] text-neutral-500 font-mono uppercase tracking-widest">Active Status</span>
+                                <span className={`text-[10px] font-black uppercase tracking-tighter ${
+                                  camp.status === 'completed' ? 'text-emerald-500' :
+                                  camp.status === 'paused' ? 'text-amber-500' : 'text-neutral-400'
+                                }`}>
+                                  {camp.status} [{progressPercent}%]
+                                </span>
+                              </div>
                             </div>
                           </div>
                           
-                          <div className="flex items-center gap-4">
-                            {camp.status === 'draft' && (
-                              <button
-                                onClick={() => onStartCampaignSend?.(camp.id)}
-                                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black uppercase tracking-widest rounded-lg transition-all shadow-lg shadow-emerald-900/20 flex items-center gap-2"
-                              >
-                                <Send className="w-3 h-3" />
-                                Initiate Dispatch
-                              </button>
-                            )}
-                            <div className="flex flex-col items-end">
-                              <span className="text-[10px] text-neutral-500 font-mono uppercase tracking-widest">Active Status</span>
-                              <span className={`text-[10px] font-black uppercase tracking-tighter ${
-                                camp.status === 'completed' ? 'text-emerald-500' :
-                                camp.status === 'sending' ? 'text-blue-500 animate-pulse' :
-                                camp.status === 'paused' ? 'text-amber-500' : 'text-neutral-400'
-                              }`}>
-                                {camp.status} [{progressPercent}%]
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Tracker Logs */}
-                        <div className="bg-neutral-950/50 border border-neutral-800/50 rounded-lg p-3 max-h-48 overflow-y-auto custom-scrollbar flex flex-col gap-1.5 font-mono">
-                          {logs.filter(l => l.campaignId === camp.id || (l.campaignName === camp.name && !l.campaignId)).length > 0 ? (
-                            logs.filter(l => l.campaignId === camp.id || (l.campaignName === camp.name && !l.campaignId)).reverse().map((log, idx) => (
-                              <div key={idx} className="flex justify-between items-start gap-4 text-[10px] border-b border-neutral-800/30 pb-1.5 last:border-0">
-                                <div className="flex items-center gap-2 truncate">
-                                  <span className="text-neutral-600">[{new Date(log.timestamp).toLocaleTimeString([], { hour12: false })}]</span>
-                                  <span className="text-neutral-300 truncate">SENT: {log.recipient}</span>
+                          {/* Tracker Logs */}
+                          <div className="bg-neutral-950/50 border border-neutral-800/50 rounded-lg p-3 max-h-48 overflow-y-auto custom-scrollbar flex flex-col gap-1.5 font-mono">
+                            {logs.filter(l => l.campaignId === camp.id || (l.campaignName === camp.name && !l.campaignId)).length > 0 ? (
+                              logs.filter(l => l.campaignId === camp.id || (l.campaignName === camp.name && !l.campaignId)).reverse().map((log, idx) => (
+                                <div key={idx} className="flex justify-between items-start gap-4 text-[10px] border-b border-neutral-800/30 pb-1.5 last:border-0">
+                                  <div className="flex items-center gap-2 truncate">
+                                    <span className="text-neutral-600">[{new Date(log.timestamp).toLocaleTimeString([], { hour12: false })}]</span>
+                                    <span className="text-neutral-300 truncate">SENT: {log.recipient}</span>
+                                  </div>
+                                  <span className={`font-black tracking-widest ${log.status === 'success' ? 'text-emerald-500' : 'text-red-500'}`}>
+                                    {log.status === 'success' ? 'OK' : 'FAIL'}
+                                  </span>
                                 </div>
-                                <span className={`font-black tracking-widest ${log.status === 'success' ? 'text-emerald-500' : 'text-red-500'}`}>
-                                  {log.status === 'success' ? 'OK' : 'FAIL'}
-                                </span>
+                              ))
+                            ) : (
+                              <div className="py-8 text-center flex flex-col items-center gap-2">
+                                <Loader2 className="w-5 h-5 text-neutral-800" />
+                                <p className="text-[10px] text-neutral-600 uppercase tracking-widest">Awaiting local handshake authorization...</p>
                               </div>
-                            ))
-                          ) : (
-                            <div className="py-8 text-center flex flex-col items-center gap-2">
-                              <Loader2 className="w-5 h-5 text-neutral-800" />
-                              <p className="text-[10px] text-neutral-600 uppercase tracking-widest">Awaiting local handshake authorization...</p>
-                            </div>
-                          )}
-                        </div>
-
-                        {camp.status === 'sending' && (
-                          <div className="flex items-center gap-2 px-3 py-2 bg-blue-500/5 border border-blue-500/10 rounded-lg">
-                            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping" />
-                            <span className="text-[10px] font-bold text-blue-500 uppercase tracking-widest">Dispatching Batch... Keep window active for optimal throughput.</span>
+                            )}
                           </div>
-                        )}
+                        </motion.div>
                       </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
                     </motion.div>
                   )}
                 </AnimatePresence>
               </motion.div>
             );
           })}
+          </AnimatePresence>
 
           {filteredCampaigns.length === 0 && (
             <div className="text-center py-16" id="campaigns-empty-view">
