@@ -1182,7 +1182,7 @@ export default function App() {
     const usagePayload = newLogs.map(log => ({
       email: userEmail || 'unknown',
       type: 'validation' as const,
-      provider: log.provider || 'EmailAwesome API',
+      provider: log.provider || 'None',
       timestamp: log.timestamp || new Date().toISOString(),
       details: JSON.stringify({ email: log.email, isValid: log.isValid })
     }));
@@ -2179,6 +2179,8 @@ export default function App() {
                         fetchWithAuth={fetchWithAuth}
                         onForwardToCompose={handleForwardToCompose}
                         theme={theme}
+                        apiUsage={apiUsage}
+                        validationLogs={validationLogs}
                       />
                     )}
 

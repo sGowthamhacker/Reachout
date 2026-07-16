@@ -18,9 +18,13 @@ import {
   Inbox,
   X,
   Edit3,
-  Trash2
+  Trash2,
+  Activity,
+  Play,
+  Pause,
+  Square
 } from 'lucide-react';
-import { EmailTemplate, SMTPSettings, SendLog, Campaign, ValidationLog } from '../types';
+import { EmailTemplate, SMTPSettings, SendLog, Campaign, ValidationLog, UsageLog } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface MXValidatorProps {
@@ -33,6 +37,8 @@ interface MXValidatorProps {
   fetchWithAuth?: (url: string, options?: RequestInit) => Promise<Response>;
   onForwardToCompose?: (emails: string[]) => void;
   theme?: 'dark' | 'light';
+  apiUsage?: UsageLog[];
+  validationLogs?: ValidationLog[];
 }
 
 interface ValidationResult {
@@ -51,7 +57,9 @@ export default function MXValidator({
   addToast,
   fetchWithAuth = fetch,
   onForwardToCompose,
-  theme = 'dark'
+  theme = 'dark',
+  apiUsage = [],
+  validationLogs = []
 }: MXValidatorProps) {
   // Initial states from localStorage
   const initFromStorage = <T,>(key: string, defaultVal: T): T => {
@@ -68,20 +76,73 @@ export default function MXValidator({
   const [isValidating, setIsValidating] = useState(false);
   const [currentValidatingEmail, setCurrentValidatingEmail] = useState('');
   const [results, setResults] = useState<ValidationResult[]>(() => initFromStorage('results', []));
+  const [resolverLogs, setResolverLogs] = useState<ValidationResult[]>(() => initFromStorage('resolverLogs', []));
   const [selectedTemplateId, setSelectedTemplateId] = useState(() => initFromStorage('selectedTemplateId', ''));
   
   // Sync to local storage
   useEffect(() => {
     localStorage.setItem('mxState_rawEmails', JSON.stringify(rawEmails));
     localStorage.setItem('mxState_results', JSON.stringify(results));
+    localStorage.setItem('mxState_resolverLogs', JSON.stringify(resolverLogs));
     localStorage.setItem('mxState_selectedTemplateId', JSON.stringify(selectedTemplateId));
-  }, [rawEmails, results, selectedTemplateId]);
+  }, [rawEmails, results, resolverLogs, selectedTemplateId]);
   const [sendingState, setSendingState] = useState<'idle' | 'sending' | 'completed'>('idle');
   const [sentCount, setSentCount] = useState(0);
   const [logsList, setLogsList] = useState<SendLog[]>([]);
   const [confirmSend, setConfirmSend] = useState(false);
   const [selectedEmails, setSelectedEmails] = useState<string[]>([]);
+  const [allowedProviders, setAllowedProviders] = useState<string[]>([
+    "MailboxLayer API",
+    "MailboxLayer API (Backup)",
+    "MailboxLayer API (Fallback)",
+    "EmailAwesome API",
+    "EmailAwesome API (Backup)",
+    "EmailAwesome API (Fallback)"
+  ]);
   const terminalEndRef = React.useRef<HTMLDivElement>(null);
+  
+  const [isPaused, setIsPaused] = useState(false);
+  const [shouldStop, setShouldStop] = useState(false);
+  const isPausedRef = React.useRef(false);
+  const shouldStopRef = React.useRef(false);
+
+  const handleTogglePause = () => {
+    const newVal = !isPaused;
+    setIsPaused(newVal);
+    isPausedRef.current = newVal;
+    if (newVal) {
+      addToast('Validation process paused', 'success');
+    } else {
+      addToast('Validation process resumed', 'success');
+    }
+  };
+
+  const handleStopValidation = () => {
+    setShouldStop(true);
+    shouldStopRef.current = true;
+    addToast('Validation stopping...', 'error');
+  };
+
+  const [apiKeyCounts, setApiKeyCounts] = useState({ mailboxLayer: 0, emailAwesome: 0, total: 0 });
+
+  useEffect(() => {
+    const fetchApiCounts = async () => {
+      try {
+        const res = await fetchWithAuth('/api/api-key-counts');
+        if (res.ok) {
+          const data = await res.json();
+          setApiKeyCounts({
+            mailboxLayer: data.mailboxLayer || 0,
+            emailAwesome: data.emailAwesome || 0,
+            total: data.total || 0
+          });
+        }
+      } catch (err) {
+        console.error('Failed to fetch API key counts', err);
+      }
+    };
+    fetchApiCounts();
+  }, [fetchWithAuth]);
 
   // Auto-scroll output
   useEffect(() => {
@@ -96,12 +157,48 @@ export default function MXValidator({
     setSelectedEmails(verifiedOnes);
   }, [results]);
 
+  const now = new Date();
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  
+  const hasUsageTable = apiUsage.length > 0;
+  const getProviderCounts = (providerName: string) => {
+    if (hasUsageTable) {
+      return apiUsage.filter(u => {
+        if (u.type !== 'validation' || u.provider !== providerName) return false;
+        return new Date(u.timestamp).getTime() >= startOfMonth;
+      }).length;
+    }
+    return validationLogs.filter(log => {
+      if (log.provider !== providerName) return false;
+      return new Date(log.timestamp).getTime() >= startOfMonth;
+    }).length;
+  };
+
+  const mailboxLayerCount = getProviderCounts("MailboxLayer API") + getProviderCounts("MailboxLayer API (Backup)") + getProviderCounts("MailboxLayer API (Fallback)");
+  const emailAwesomeCount = getProviderCounts("EmailAwesome API") + getProviderCounts("EmailAwesome API (Backup)") + getProviderCounts("EmailAwesome API (Fallback)");
+
   // Parse list of emails
   const parseEmails = (text: string): string[] => {
     return text
       .split(/[\n,]/)
       .map(e => e.trim())
       .filter(e => e.length > 0 && e.includes('@'));
+  };
+
+  const getShortProviderName = (fullName?: string) => {
+    if (!fullName) return 'RESOLVER';
+    const name = fullName.toLowerCase();
+    if (name.includes('mailboxlayer')) {
+      if (name.includes('backup')) return 'MBL-BKP';
+      if (name.includes('fallback')) return 'MBL-FBK';
+      return 'MBL';
+    }
+    if (name.includes('emailawesome')) {
+      if (name.includes('backup')) return 'EAW-BKP';
+      if (name.includes('fallback')) return 'EAW-FBK';
+      return 'EAW';
+    }
+    return fullName;
   };
 
   // Run backend validator
@@ -114,18 +211,54 @@ export default function MXValidator({
 
     setIsValidating(true);
     setResults([]);
+    setResolverLogs([]);
     setCurrentValidatingEmail('');
+    setIsPaused(false);
+    isPausedRef.current = false;
+    setShouldStop(false);
+    shouldStopRef.current = false;
     
     const currentRunResults: ValidationResult[] = [];
     let providerToasted = false;
+    let emailIndex = 0;
     
     for (const email of list) {
+        // Check if stopped
+        if (shouldStopRef.current) {
+          break;
+        }
+
+        // Wait if paused
+        while (isPausedRef.current) {
+          if (shouldStopRef.current) break;
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+
+        // Check again after pause
+        if (shouldStopRef.current) {
+          break;
+        }
+
+        // Determine which provider to use for this email
+        // We distribute the email list index among active allowedProviders to divide them equally
+        let providersToUse = allowedProviders;
+        let assignedProviderName = allowedProviders[0] || "None";
+        if (allowedProviders.length > 1) {
+          const emailsPerProvider = Math.ceil(list.length / allowedProviders.length);
+          const providerIdx = Math.floor(emailIndex / emailsPerProvider);
+          const chosenProvider = allowedProviders[Math.min(providerIdx, allowedProviders.length - 1)];
+          if (chosenProvider) {
+            providersToUse = [chosenProvider];
+            assignedProviderName = chosenProvider;
+          }
+        }
+
         try {
             setCurrentValidatingEmail(email);
             const res = await fetchWithAuth('/api/validate-email-pro', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ email })
+              body: JSON.stringify({ email, allowedProviders: providersToUse })
             });
             const data = await res.json();
             
@@ -135,29 +268,36 @@ export default function MXValidator({
               const reason = data.data?.reason || (data.isValid ? undefined : 'Domain unreachable');
               result = { email, isValid: data.isValid, reason, provider };
               
-              if (provider && !providerToasted) {
+              if (provider && provider !== "None" && !providerToasted) {
                 if (data.data?.fallback) {
                    addToast(`API limits reached. Processing via ${provider}...`, 'success');
                 } else {
                    addToast(`Validation processed using ${provider}`, 'success');
                 }
                 providerToasted = true;
+              } else if (provider === "None" && !providerToasted) {
+                addToast(`No active validation provider responded. Skipped.`, 'error');
+                providerToasted = true;
               }
             } else if (res.ok && data.status === 'api_error') {
                const errorMessage = typeof data.error === 'object' ? (data.error.message || 'API Validation Error') : (data.error || 'API validation failure');
-               result = { email, isValid: false, reason: `Error: ${errorMessage}` };
+               result = { email, isValid: false, reason: `Error: ${errorMessage}`, provider: assignedProviderName };
             } else {
-              result = { email, isValid: false, reason: data.error || 'Validation error' };
+               result = { email, isValid: false, reason: data.error || "Validation error", provider: assignedProviderName };
             }
             
             currentRunResults.push(result);
             setResults(prev => [...prev, result]);
+            setResolverLogs(prev => [...prev, result]);
         } catch (err: any) {
-            const errorResult = { email, isValid: false, reason: 'Network failure' };
+            const errorResult = { email, isValid: false, reason: "Network failure", provider: assignedProviderName };
             currentRunResults.push(errorResult);
             setResults(prev => [...prev, errorResult]);
+            setResolverLogs(prev => [...prev, errorResult]);
         }
         
+        emailIndex++;
+
         // Wait 1 second between requests (shorter delay if many, but safe)
         if (list.length > 5) {
           await new Promise(resolve => setTimeout(resolve, 500));
@@ -170,7 +310,7 @@ export default function MXValidator({
     setCurrentValidatingEmail('');
     
     // Store logs globally
-    if (onAddValidationLogs) {
+    if (onAddValidationLogs && currentRunResults.length > 0) {
       const logsToSave: ValidationLog[] = currentRunResults.map(r => ({
         id: crypto.randomUUID(),
         email: r.email,
@@ -183,7 +323,17 @@ export default function MXValidator({
       onAddValidationLogs(logsToSave);
     }
     
-    addToast('MX validation sequence completed!', 'success');
+    if (shouldStopRef.current) {
+      addToast('MX validation cancelled by user.', 'error');
+    } else {
+      addToast('MX validation sequence completed!', 'success');
+    }
+    
+    // Reset control states
+    setIsPaused(false);
+    isPausedRef.current = false;
+    setShouldStop(false);
+    shouldStopRef.current = false;
   };
 
   const validRecords = results.filter(r => r.isValid);
@@ -305,9 +455,9 @@ export default function MXValidator({
         <div className={`p-6 rounded-2xl shadow-xl flex flex-col gap-4 border ${
           theme === 'light' ? 'bg-white border-slate-200' : 'bg-[#111111] border-neutral-800'
         }`}>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-red-500/10 rounded-lg text-red-500">
+              <div className="p-2 bg-red-500/10 rounded-lg text-red-500 shrink-0">
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <div>
@@ -321,18 +471,21 @@ export default function MXValidator({
               onClick={() => {
                 setRawEmails('');
                 setResults([]);
+                setResolverLogs([]);
                 setSelectedTemplateId('');
-                setSelectedEmails([]);
-                addToast('Validator form cleared.', 'success');
+                if (typeof setSelectedEmails === 'function') {
+                  setSelectedEmails([]);
+                }
+                addToast('Validator form and results cleared.', 'success');
               }}
-              className={`text-xs transition-colors px-3 py-1.5 border rounded-lg flex items-center gap-1.5 ${
+              className={`text-xs transition-colors px-3 py-1.5 border rounded-lg flex items-center justify-center gap-1.5 self-start sm:self-auto ${
                 theme === 'light' 
                   ? 'text-slate-500 border-slate-200 hover:bg-slate-50 hover:text-slate-900' 
                   : 'text-neutral-500 border-neutral-700 hover:bg-neutral-800 hover:text-white'
               }`}
             >
               <Trash2 className="w-3.5 h-3.5" />
-              Clear Form
+              Clear All
             </button>
           </div>
 
@@ -351,23 +504,262 @@ export default function MXValidator({
             />
           </div>
 
-          <button
-            onClick={handleVerifyMX}
-            disabled={isValidating || sendingState === 'sending'}
-            className="w-full h-11 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-medium rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-lg shadow-red-950/20"
-          >
-            {isValidating ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Validating {results.length} of {parseEmails(rawEmails).length}...</span>
-              </>
-            ) : (
-              <>
-                <ShieldCheck className="w-4 h-4" />
-                <span>Query MX Servers</span>
-              </>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <button
+              onClick={handleVerifyMX}
+              disabled={sendingState === 'sending' || (isValidating && !isPaused)}
+              className="flex-1 h-11 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-medium rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-lg shadow-red-950/20"
+            >
+              {isValidating ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>{isPaused ? 'Validation Paused' : `Validating ${results.length} of ${parseEmails(rawEmails).length}...`}</span>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Query MX Servers</span>
+                </>
+              )}
+            </button>
+
+            {isValidating && (
+              <div className="flex gap-2 w-full sm:w-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={handleTogglePause}
+                  className={`flex-1 sm:flex-none px-4 h-11 rounded-xl font-medium flex items-center justify-center gap-2 cursor-pointer border transition-colors ${
+                    isPaused 
+                      ? 'bg-amber-500 hover:bg-amber-600 border-amber-500 text-white' 
+                      : (theme === 'light' ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700' : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-zinc-300')
+                  }`}
+                >
+                  {isPaused ? <Play className="w-4 h-4 text-white animate-pulse" /> : <Pause className="w-4 h-4 text-amber-500" />}
+                  <span>{isPaused ? 'Resume' : 'Pause'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleStopValidation}
+                  className="flex-1 sm:flex-none px-4 h-11 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-500 rounded-xl font-medium flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Square className="w-4 h-4" />
+                  <span>Stop</span>
+                </button>
+              </div>
             )}
-          </button>
+          </div>
+        
+        {/* Provider Selection */}
+        <div className={`mt-6 p-6 rounded-2xl border transition-all duration-300 ${
+          theme === 'light' 
+            ? 'bg-gradient-to-b from-white to-slate-50/50 border-slate-200/80 shadow-sm' 
+            : 'bg-[#181818] border-neutral-800/80 shadow-lg shadow-black/20'
+        }`}>
+          <div className="mb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h4 className={`text-sm font-bold tracking-tight mb-1 flex items-center gap-2 ${
+                theme === 'light' ? 'text-slate-800' : 'text-neutral-200'
+              }`}>
+                <ShieldCheck className="w-4 h-4 text-red-500" />
+                Provider Priority Queue
+              </h4>
+              <p className={`text-[11px] ${theme === 'light' ? 'text-slate-500' : 'text-neutral-400'}`}>
+                Select which APIs to query. The system will cascade through them in this exact order.
+              </p>
+            </div>
+            <div className={`text-[10px] font-mono px-2 py-0.5 rounded border self-start sm:self-center ${
+              theme === 'light'
+                ? 'bg-slate-100/80 border-slate-200/60 text-slate-500'
+                : 'bg-neutral-900 border-neutral-800 text-neutral-400'
+            }`}>
+              {allowedProviders.length} ACTIVE
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {[
+              {
+                id: "MailboxLayer API",
+                name: "MailboxLayer (Primary)",
+                tag: "PRIMARY",
+                desc: "Real-time DNS resolver check",
+                icon: <Activity className="w-3.5 h-3.5" />
+              },
+              {
+                id: "MailboxLayer API (Backup)",
+                name: "MailboxLayer (Backup)",
+                tag: "BACKUP",
+                desc: "Secondary backup redundancy",
+                icon: <Activity className="w-3.5 h-3.5 opacity-80" />
+              },
+              {
+                id: "MailboxLayer API (Fallback)",
+                name: "MailboxLayer (Fallback)",
+                tag: "FALLBACK",
+                desc: "Cascading failover fallback protection",
+                icon: <Activity className="w-3.5 h-3.5 opacity-60" />
+              },
+              {
+                id: "EmailAwesome API",
+                name: "EmailAwesome (Primary)",
+                tag: "PRIMARY",
+                desc: "Deep delivery verification API",
+                icon: <Sparkles className="w-3.5 h-3.5" />
+              },
+              {
+                id: "EmailAwesome API (Backup)",
+                name: "EmailAwesome (Backup)",
+                tag: "BACKUP",
+                desc: "Secondary backup redundancy",
+                icon: <Sparkles className="w-3.5 h-3.5 opacity-80" />
+              },
+              {
+                id: "EmailAwesome API (Fallback)",
+                name: "EmailAwesome (Fallback)",
+                tag: "FALLBACK",
+                desc: "Last-mile local DNS failover",
+                icon: <ShieldCheck className="w-3.5 h-3.5" />
+              }
+            ].map((item, index) => {
+              const isChecked = allowedProviders.includes(item.id);
+              return (
+                 <label 
+                  key={item.id} 
+                  className={`flex flex-col gap-3 p-3 sm:p-4 rounded-xl border cursor-pointer select-none transition-all duration-300 relative overflow-hidden ${
+                    isChecked 
+                      ? (theme === 'light' 
+                          ? 'bg-white border-red-500 shadow-md text-slate-800' 
+                          : 'bg-neutral-900 border-red-500/60 text-neutral-100 shadow-[0_4px_20px_rgba(0,0,0,0.3)]') 
+                      : (theme === 'light' 
+                          ? 'bg-white hover:bg-slate-50/50 border-slate-200 hover:border-slate-300 hover:shadow-xs text-slate-600' 
+                          : 'bg-neutral-900 hover:bg-[#202020] border-neutral-800/80 hover:border-neutral-700/80 hover:shadow-md text-neutral-400')
+                  } ${(isValidating || sendingState === 'sending') ? 'opacity-50 pointer-events-none' : 'hover:-translate-y-0.5'}`}
+                >
+
+                  <div className="flex items-center justify-between gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      {/* Priority Number Indicator */}
+                      <div className={`flex items-center justify-center w-6 h-6 rounded-lg text-[10px] font-mono font-bold border shrink-0 transition-all duration-300 ${
+                        isChecked
+                          ? (theme === 'light' ? 'bg-red-500 border-red-400 text-white shadow-sm' : 'bg-red-500/20 border-red-500/30 text-red-400')
+                          : (theme === 'light' ? 'bg-slate-50 border-slate-200 text-slate-400' : 'bg-neutral-800/80 border-neutral-800 text-neutral-500')
+                      }`}>
+                        {index + 1}
+                      </div>
+
+                      {/* Provider Type Icon */}
+                      <div className={`p-1.5 rounded-lg border shrink-0 transition-all duration-300 ${
+                        isChecked
+                          ? (theme === 'light' ? 'bg-red-50 border-red-100 text-red-500' : 'bg-red-950/40 border-red-500/20 text-red-400')
+                          : (theme === 'light' ? 'bg-slate-50 border-slate-100 text-slate-400' : 'bg-neutral-800/80 border-neutral-800/60 text-neutral-500')
+                      }`}>
+                        {item.icon}
+                      </div>
+
+                      <div className="flex flex-col min-w-0 flex-1">
+                        <span className={`text-[11px] sm:text-xs font-bold leading-tight tracking-tight truncate ${
+                          isChecked 
+                            ? (theme === 'light' ? 'text-slate-900' : 'text-white') 
+                            : (theme === 'light' ? 'text-slate-700' : 'text-neutral-300')
+                        }`}>
+                          {item.name}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Elegant tag badge */}
+                    <span className={`text-[8px] font-mono font-bold tracking-wider px-1.5 py-0.5 rounded-md border shrink-0 transition-all ${
+                      isChecked
+                        ? (theme === 'light' ? 'bg-red-100 border-red-200/50 text-red-700' : 'bg-red-500/20 border-red-500/30 text-red-300')
+                        : (theme === 'light' ? 'bg-slate-100 border-slate-200 text-slate-500' : 'bg-neutral-800 border-neutral-800 text-neutral-500')
+                    }`}>
+                      {item.tag}
+                    </span>
+                  </div>
+
+                  {/* Subtitle Description */}
+                  <div className="flex items-end justify-between gap-4 mt-0.5">
+                    <p className={`text-[10px] leading-relaxed line-clamp-1 flex-1 ${
+                      isChecked 
+                        ? (theme === 'light' ? 'text-slate-600' : 'text-red-200/70') 
+                        : (theme === 'light' ? 'text-slate-500' : 'text-neutral-400')
+                    }`}>
+                      {item.desc}
+                    </p>
+
+                    {/* Elegant toggle switch */}
+                    <div className="flex items-center">
+                      <input
+                        type="checkbox"
+                        className="sr-only"
+                        checked={isChecked}
+                        onChange={(ev) => {
+                          if (ev.target.checked) {
+                            setAllowedProviders([...allowedProviders, item.id]);
+                          } else {
+                            setAllowedProviders(allowedProviders.filter(p => p !== item.id));
+                          }
+                        }}
+                        disabled={isValidating || sendingState === 'sending'}
+                      />
+                      <div className={`w-8 h-5 rounded-full p-0.5 transition-colors duration-300 relative ${
+                        isChecked 
+                          ? 'bg-red-500' 
+                          : (theme === 'light' ? 'bg-slate-200' : 'bg-neutral-800')
+                      }`}>
+                        <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-300 ${
+                          isChecked ? 'translate-x-3' : 'translate-x-0'
+                        }`} />
+                      </div>
+                    </div>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+
+        </div>
+
+        {/* API Usage Stats */}
+        <div className={`p-5 rounded-2xl shadow-sm border flex flex-col sm:flex-row justify-between gap-4 ${
+          theme === 'light' ? 'bg-white border-slate-200' : 'bg-[#111111] border-neutral-800'
+        }`}>
+          <div>
+            <h4 className={`text-sm font-semibold mb-1 ${theme === 'light' ? 'text-slate-800' : 'text-neutral-200'}`}>API Validation Usage</h4>
+            <p className={`text-xs ${theme === 'light' ? 'text-slate-500' : 'text-neutral-500'}`}>Total checks performed by your providers</p>
+          </div>
+          <div className="flex flex-wrap gap-4 sm:items-center">
+            <div className={`flex items-center gap-3 p-2.5 rounded-xl border ${theme === 'light' ? 'bg-slate-50 border-slate-100' : 'bg-neutral-900 border-neutral-800/80'}`}>
+              <div className="flex flex-col px-2">
+                <span className={`text-[9px] font-bold uppercase tracking-wide ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Total APIs</span>
+                <span className={`text-sm font-mono font-bold leading-tight ${theme === 'light' ? 'text-slate-700' : 'text-neutral-300'}`}>{apiKeyCounts.total} <span className="text-[10px] font-normal text-neutral-500">keys</span></span>
+              </div>
+            </div>
+            <div className={`flex items-center gap-3 p-2.5 rounded-xl border ${theme === 'light' ? 'bg-slate-50 border-slate-100' : 'bg-neutral-900 border-neutral-800/80'}`}>
+              <div className="flex flex-col px-2">
+                <span className={`text-[9px] font-bold uppercase tracking-wide ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Total API Usage</span>
+                <span className={`text-sm font-mono font-bold leading-tight ${theme === 'light' ? 'text-slate-700' : 'text-neutral-300'}`}>{mailboxLayerCount + emailAwesomeCount} <span className="text-[10px] font-normal text-neutral-500">used</span></span>
+              </div>
+            </div>
+            <div className={`flex items-center gap-3 p-2.5 rounded-xl border ${theme === 'light' ? 'bg-slate-50 border-slate-100' : 'bg-neutral-900 border-neutral-800/80'}`}>
+              <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-500">
+                <Activity className="w-4 h-4" />
+              </div>
+              <div className="flex flex-col pr-2">
+                <span className={`text-[9px] font-bold uppercase tracking-wide flex justify-between ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>MailboxLayer <span className="ml-2 font-normal">({apiKeyCounts.mailboxLayer} keys)</span></span>
+                <span className={`text-sm font-mono font-bold leading-tight ${theme === 'light' ? 'text-slate-700' : 'text-neutral-300'}`}>{mailboxLayerCount} <span className="text-[10px] font-normal text-neutral-500">used</span></span>
+              </div>
+            </div>
+            <div className={`flex items-center gap-3 p-2.5 rounded-xl border ${theme === 'light' ? 'bg-slate-50 border-slate-100' : 'bg-neutral-900 border-neutral-800/80'}`}>
+              <div className="p-1.5 rounded-lg bg-violet-500/10 text-violet-500">
+                <Sparkles className="w-4 h-4" />
+              </div>
+              <div className="flex flex-col pr-2">
+                <span className={`text-[9px] font-bold uppercase tracking-wide flex justify-between ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>EmailAwesome <span className="ml-2 font-normal">({apiKeyCounts.emailAwesome} keys)</span></span>
+                <span className={`text-sm font-mono font-bold leading-tight ${theme === 'light' ? 'text-slate-700' : 'text-neutral-300'}`}>{emailAwesomeCount} <span className="text-[10px] font-normal text-neutral-500">used</span></span>
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Dynamic Progress Feedback */}
@@ -405,7 +797,7 @@ export default function MXValidator({
         )}
 
         {/* Live Validation Output (Dynamic Feed) */}
-        {(isValidating || results.length > 0) && (
+        {(isValidating || resolverLogs.length > 0) && (
           <div className={`rounded-2xl overflow-hidden shadow-2xl flex flex-col border ${
             theme === 'light' ? 'bg-white border-slate-200' : 'bg-[#050505] border-neutral-800'
           }`}>
@@ -420,29 +812,32 @@ export default function MXValidator({
                 </div>
                 <span className="text-[9px] font-mono text-zinc-500 uppercase tracking-tighter">Live Resolver Feedback</span>
               </div>
-              {results.length > 0 && !isValidating && (
+              {resolverLogs.length > 0 && !isValidating && (
                 <button 
-                  onClick={() => setResults([])}
+                  onClick={() => {
+                    setResolverLogs([]);
+                    addToast('Live resolver feedback cleared.', 'success');
+                  }}
                   className={`text-[9px] font-bold uppercase ${theme === 'light' ? 'text-slate-500 hover:text-slate-900' : 'text-neutral-500 hover:text-white'}`}
                 >
-                  Clear Results
+                  Clear Feedback
                 </button>
               )}
             </div>
             <div className={`h-44 overflow-y-auto p-4 font-mono text-[10px] space-y-1.5 custom-scrollbar ${
               theme === 'light' ? 'bg-slate-50/50 text-slate-800' : 'bg-black/40'
             }`}>
-              {results.length === 0 && isValidating && (
+              {resolverLogs.length === 0 && isValidating && (
                 <div className="text-zinc-700 animate-pulse">Initializing DNS handshake sequence...</div>
               )}
-              {results.map((r, i) => (
+              {resolverLogs.map((r, i) => (
                 <div key={i} className="flex items-center gap-2 animate-in fade-in slide-in-from-left-1 duration-200">
                   <span className={theme === 'light' ? 'text-slate-400' : 'text-zinc-600'}>[{new Date().toLocaleTimeString([], { hour12: true })}]</span>
                   <span className={`truncate max-w-[120px] sm:max-w-[180px] md:max-w-[240px] ${theme === 'light' ? 'text-slate-700 font-medium' : 'text-zinc-400'}`}>{r.email}</span>
                   <span className={theme === 'light' ? 'text-slate-300' : 'text-zinc-700'}>...</span>
                   <span className="text-xs font-bold whitespace-nowrap" style={{ color: r.isValid ? '#10b981' : '#ef4444' }}>
                      {r.isValid ? 'OK' : 'ERR'} 
-                     <span className="opacity-80 text-[9px] ml-1">[{r.provider?.toUpperCase().replace(/ /g, '_') || 'RESOLVER'}]</span>
+                     <span className="opacity-80 text-[9px] ml-1">[{getShortProviderName(r.provider)}]</span>
                   </span>
                   {!r.isValid && r.reason && (
                     <span className="text-[9px] text-red-500/70 truncate ml-1">- {r.reason}</span>
@@ -453,8 +848,17 @@ export default function MXValidator({
                 <div className="flex items-center gap-2 animate-pulse">
                   <span className="text-zinc-600">[{new Date().toLocaleTimeString([], { hour12: true })}]</span>
                   <span className="text-red-500 truncate max-w-[120px] sm:max-w-[180px] md:max-w-[240px]">{currentValidatingEmail}</span>
-                  <span className="text-zinc-500">RESOLVING...</span>
-                  <Loader2 className="w-2.5 h-2.5 animate-spin text-red-500" />
+                  {isPaused ? (
+                    <>
+                      <span className="text-amber-500 font-bold animate-pulse">CURRENT PAUSED</span>
+                      <Pause className="w-2.5 h-2.5 text-amber-500 animate-bounce" />
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-zinc-500">RESOLVING...</span>
+                      <Loader2 className="w-2.5 h-2.5 animate-spin text-red-500" />
+                    </>
+                  )}
                 </div>
               )}
               <div ref={terminalEndRef} />
@@ -469,7 +873,7 @@ export default function MXValidator({
             <div className={`p-5 rounded-2xl shadow-lg flex flex-col gap-4 border ${
               theme === 'light' ? 'bg-white border-emerald-100 shadow-emerald-50' : 'bg-[#111111] border-emerald-950/80 shadow-lg'
             }`}>
-              <div className={`flex justify-between items-center pb-2 border-b gap-2 ${
+              <div className={`flex flex-wrap justify-between items-center pb-2 border-b gap-2 ${
                 theme === 'light' ? 'border-slate-100' : 'border-neutral-800'
               }`}>
                 <span className="text-emerald-500 font-medium text-sm flex items-center gap-2">
@@ -568,7 +972,7 @@ export default function MXValidator({
                                 ? (isChecked ? 'bg-emerald-100/50 border-emerald-200 text-emerald-700' : 'bg-slate-100 border-slate-200 text-slate-500')
                                 : (isChecked ? 'bg-neutral-950 border-emerald-500/30 text-emerald-500/70' : 'bg-neutral-950 border-neutral-800 text-neutral-600')
                             }`}>
-                              [{record.provider}]
+                              [{getShortProviderName(record.provider)}]
                             </span>
                           )}
                         </div>
@@ -590,7 +994,7 @@ export default function MXValidator({
             <div className={`p-5 rounded-2xl shadow-lg flex flex-col gap-4 border ${
               theme === 'light' ? 'bg-white border-red-100 shadow-red-50' : 'bg-[#111111] border-red-950/80 shadow-lg'
             }`}>
-              <div className={`flex justify-between items-center pb-2 border-b ${
+              <div className={`flex flex-wrap justify-between items-center pb-2 border-b gap-2 ${
                 theme === 'light' ? 'border-slate-100' : 'border-neutral-800'
               }`}>
                 <span className="text-red-500 font-medium text-sm flex items-center gap-2">
@@ -625,7 +1029,7 @@ export default function MXValidator({
                                 ? 'bg-red-100/50 border-red-200 text-red-600'
                                 : 'bg-neutral-950 border-red-900/30 text-red-500/70'
                             }`}>
-                              [{record.provider}]
+                              [{getShortProviderName(record.provider)}]
                             </span>
                           )}
                         </div>

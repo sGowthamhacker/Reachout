@@ -12,7 +12,7 @@ import imaps from "imap-simple";
 import { simpleParser } from "mailparser";
 import net from "net";
 
-dotenv.config();
+dotenv.config({ override: true });
 
 const app = express();
 
@@ -546,9 +546,50 @@ app.post("/api/validate-mx", requireAuth, async (req, res) => {
   }
 });
 
-// Validate Email Advanced endpoint
+app.get("/api/api-key-counts", async (req, res) => {
+  try {
+  const globalMb1 = process.env.MAILBOXLAYER_API_KEY ? 1 : 0;
+  const globalMb2 = process.env.MAILBOXLAYER_BACKUP_API_KEY ? 1 : 0;
+  const globalMb3 = process.env.MAILBOXLAYER_FALLBACK_API_KEY ? 1 : 0;
+  const globalEa1 = process.env.EMAIL_AWESOME_API_KEY ? 1 : 0;
+  const globalEa2 = process.env.EMAIL_AWESOME_BACKUP_API_KEY ? 1 : 0;
+  const globalEa3 = process.env.EMAIL_AWESOME_FALLBACK_API_KEY ? 1 : 0;
+  
+  let userMb = 0;
+  let userEa = 0;
+  
+  // Check if user has their own keys
+  const currentUserEmail = res.locals.email;
+  const { data: userKeys } = await supabase
+    .from("user_api_keys")
+    .select("mailboxlayer_key, emailawesome_key")
+    .eq("email", currentUserEmail)
+    .maybeSingle();
+    
+  if (userKeys) {
+    if (userKeys.mailboxlayer_key) userMb = 1;
+    if (userKeys.emailawesome_key) userEa = 1;
+  }
+  
+  const mbCount = globalMb1 + globalMb2 + globalMb3 + userMb;
+  const eaCount = globalEa1 + globalEa2 + globalEa3 + userEa;
+    
+    res.json({
+      mailboxLayer: mbCount,
+      emailAwesome: eaCount,
+      total: mbCount + eaCount
+    });
+  } catch(e) {
+    res.json({
+      mailboxLayer: 0,
+      emailAwesome: 0,
+      total: 0
+    });
+  }
+});
+
 app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
-  const { email } = req.body;
+  const { email, allowedProviders } = req.body;
   const currentUserEmail = res.locals.email;
 
   // Fetch user-specific API keys if they exist in Supabase
@@ -569,16 +610,44 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
     console.warn("Could not fetch user-specific keys (user_api_keys table may not exist yet):", err);
   }
 
-  // Fall back to system admin environment keys if the user hasn't set their own
-  const mbApiKey = userMbApiKey || process.env.MAILBOXLAYER_API_KEY;
-  const eaApiKey1 = userEaApiKey || process.env.EMAIL_AWESOME_API_KEY;
-  const eaApiKey2 = userEaApiKey ? "" : process.env.EMAIL_AWESOME_BACKUP_API_KEY;
+  const cleanKey = (key: string | undefined): string => {
+    if (!key) return "";
+    return key.trim().replace(/^["']|["']$/g, "");
+  };
 
-  const validateWithMailboxLayer = async (email: string) => {
-    if (!mbApiKey) throw new Error("Mailboxlayer API key not configured");
-    const response = await fetch(`http://apilayer.net/api/check?access_key=${mbApiKey}&email=${encodeURIComponent(email)}`);
-    const data = await response.json();
-    return data;
+  // Fall back to system admin environment keys if the user hasn't set their own
+  const mbApiKey1 = cleanKey(userMbApiKey || process.env.MAILBOXLAYER_API_KEY);
+  const mbApiKey2 = cleanKey(userMbApiKey ? "" : process.env.MAILBOXLAYER_BACKUP_API_KEY);
+  const mbApiKey3 = cleanKey(userMbApiKey ? "" : process.env.MAILBOXLAYER_FALLBACK_API_KEY);
+  const eaApiKey1 = cleanKey(userEaApiKey || process.env.EMAIL_AWESOME_API_KEY);
+  const eaApiKey2 = cleanKey(userEaApiKey ? "" : process.env.EMAIL_AWESOME_BACKUP_API_KEY);
+  const eaApiKey3 = cleanKey(userEaApiKey ? "" : process.env.EMAIL_AWESOME_FALLBACK_API_KEY);
+
+  const validateWithMailboxLayer = async (email: string, apiKeyToUse: string) => {
+    if (!apiKeyToUse) throw new Error("Mailboxlayer API key not configured");
+    
+    let lastError: any = null;
+    const protocols = ["https", "http"];
+    for (const proto of protocols) {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 8000);
+        const url = `${proto}://apilayer.net/api/check?access_key=${apiKeyToUse}&email=${encodeURIComponent(email)}`;
+        const response = await fetch(url, { signal: controller.signal });
+        clearTimeout(timeoutId);
+        
+        if (response.ok) {
+          const data = await response.json();
+          return data;
+        } else {
+          lastError = new Error(`Mailboxlayer response status ${response.status}`);
+        }
+      } catch (err: any) {
+        lastError = err;
+      }
+    }
+    
+    throw lastError || new Error("Mailboxlayer fetch failed");
   };
 
   const validateWithEmailAwesome = async (email: string, apiKeyToUse: string, isBackup: boolean) => {
@@ -603,12 +672,12 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
     }
     
     let currentData = initialData;
-    // We poll the status for up to 25 times (approx 37.5 seconds) with 1.5s interval.
-    // Most processes complete within 5-15s, but some can take 20s+.
-    const maxPolls = 25;
+    // We poll the status for up to 40 times (approx 60 seconds) with 1.5s interval.
+    // Most processes complete within 5-15s, but some can take 30s+.
+    const maxPolls = 40;
     for (let attempt = 0; attempt < maxPolls; attempt++) {
-      const taskStatus = (currentData.status || "").toUpperCase();
-      if (taskStatus === "COMPLETE" || taskStatus === "COMPLETED" || (taskStatus && taskStatus !== "PENDING" && taskStatus !== "IN_PROGRESS")) {
+      const taskStatus = (currentData.status || currentData.state || "").toUpperCase();
+      if (taskStatus === "COMPLETE" || taskStatus === "COMPLETED" || taskStatus === "SUCCESS" || taskStatus === "DONE" || taskStatus === "FAILED" || taskStatus === "ERROR") {
         break;
       }
       
@@ -624,22 +693,22 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
       }
     }
     
-    const taskStatus = (currentData.status || "").toUpperCase();
-    const addressStatus = (currentData.email_address_status || "").toUpperCase();
+    const taskStatus = (currentData.status || currentData.state || "").toUpperCase();
+    const addressStatus = (currentData.email_address_status || currentData.email_status || currentData.result || currentData.state || "").toUpperCase();
     
     let formatValid = true;
     let mxFound = true;
     let smtpCheck = false;
     let fallbackReason: string | undefined = undefined;
 
-    if (taskStatus === "COMPLETE" || taskStatus === "COMPLETED") {
-      if (addressStatus === "VALID") {
+    if (taskStatus === "COMPLETE" || taskStatus === "COMPLETED" || taskStatus === "SUCCESS" || taskStatus === "DONE" || taskStatus === "FINISHED" || taskStatus === "READY") {
+      if (addressStatus === "VALID" || addressStatus === "DELIVERABLE" || addressStatus === "OK") {
         smtpCheck = true;
         mxFound = true;
-      } else if (addressStatus === "INVALID") {
+      } else if (addressStatus === "INVALID" || addressStatus === "UNDELIVERABLE") {
         smtpCheck = false;
         fallbackReason = "Email mailbox is invalid or undeliverable";
-      } else if (addressStatus === "UNKNOWN") {
+      } else if (addressStatus === "UNKNOWN" || addressStatus === "RISKY") {
         smtpCheck = false;
         fallbackReason = "Mailbox status is unknown or unverifiable";
       } else {
@@ -649,7 +718,7 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
     } else {
       // Still pending / in progress
       smtpCheck = false;
-      fallbackReason = "Verification still in progress or timed out. Please retry in a few seconds.";
+      fallbackReason = `Verification still in progress or timed out. Status: ${taskStatus}. Please retry in a few seconds.`;
     }
 
     return {
@@ -670,9 +739,33 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
 
     // 1. Try Mailboxlayer
     try {
-      data = await validateWithMailboxLayer(email);
-      isError = (data.hasOwnProperty('success') && data.success === false) || data.hasOwnProperty('error');
-      if (!isError) provider = "MailboxLayer API";
+      const mbKeysRaw = [
+        { key: mbApiKey1, name: "MailboxLayer API" },
+        { key: mbApiKey2, name: "MailboxLayer API (Backup)" },
+        { key: mbApiKey3, name: "MailboxLayer API (Fallback)" }
+      ].filter(item => !!item.key && (!allowedProviders || allowedProviders.includes(item.name)));
+      
+      const mbKeys = Array.from(new Map(mbKeysRaw.map(item => [item.key, item])).values());
+      
+      if (mbKeys.length > 0) {
+        for (let item of mbKeys) {
+          try {
+            data = await validateWithMailboxLayer(email, item.key!);
+            isError = (data.hasOwnProperty('success') && data.success === false) || data.hasOwnProperty('error');
+            if (!isError) {
+              provider = item.name;
+              break;
+            } else {
+              console.warn(`MailboxLayer warning for ${item.name}:`, JSON.stringify(data));
+            }
+          } catch(e: any) {
+            console.error(`MailboxLayer exception for ${item.name}:`, e.message || e);
+            isError = true;
+          }
+        }
+      } else {
+        isError = true;
+      }
     } catch (e) {
       isError = true;
     }
@@ -681,8 +774,9 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
     if (isError) {
       const eaKeysRaw = [
         { key: eaApiKey1, name: "EmailAwesome API" },
-        { key: eaApiKey2, name: "EmailAwesome API (Backup)" }
-      ].filter(item => !!item.key);
+        { key: eaApiKey2, name: "EmailAwesome API (Backup)" },
+        { key: eaApiKey3, name: "EmailAwesome API (Fallback)" }
+      ].filter(item => !!item.key && (!allowedProviders || allowedProviders.includes(item.name)));
 
       // Deduplicate keys
       const eaKeys: typeof eaKeysRaw = [];
@@ -717,7 +811,7 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
       const emailTrimmed = email.trim();
       const parts = emailTrimmed.split("@");
       
-      if (parts.length === 2 && /^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(parts[1])) {
+      if ((!allowedProviders || allowedProviders.includes("EmailAwesome API (Fallback)")) && parts.length === 2 && /^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(parts[1])) {
         try {
           const addresses = await resolveMxAsync(parts[1].trim());
           const mxFound = addresses && addresses.length > 0;
@@ -737,7 +831,7 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
          return res.json({
              status: "ok",
              isValid: false,
-             data: { format_valid: false, mx_found: false, smtp_check: false, error: "Invalid format", fallback: true, provider: "EmailAwesome API (Fallback)" }
+             data: { format_valid: false, mx_found: false, smtp_check: false, error: "Validation failed or skipped", fallback: false, provider: "None" }
          });
       }
     }

@@ -315,7 +315,7 @@ export default function SettingsControl({
             const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
             const endOfYesterday = startOfToday - 1;
             const startOfWeek = now.getTime() - 7 * 24 * 60 * 60 * 1000;
-            const startOfMonth = now.getTime() - 30 * 24 * 60 * 60 * 1000;
+            const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
             const startOfYear = new Date(now.getFullYear(), 0, 1).getTime();
 
             const safeLogs = logs || [];
@@ -416,6 +416,8 @@ export default function SettingsControl({
             };
 
             const mailboxLayerStats = getProviderCounts("MailboxLayer API");
+            const mailboxLayerBackupStats = getProviderCounts("MailboxLayer API (Backup)");
+            const mailboxLayerFallbackStats = getProviderCounts("MailboxLayer API (Fallback)");
             const emailAwesomeStats = getProviderCounts("EmailAwesome API");
             const emailAwesomeBackupStats = getProviderCounts("EmailAwesome API (Backup)");
             const emailAwesomeFallbackStats = getProviderCounts("EmailAwesome API (Fallback)");
@@ -671,6 +673,34 @@ export default function SettingsControl({
                         <div className="text-right font-mono">
                           <span className="text-sm font-bold block">{mailboxLayerStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
                           <span className="text-[10px] text-emerald-500">{mailboxLayerStats.periodCount} in period</span>
+                        </div>
+                      </div>
+
+                      {/* MailboxLayer API (Backup) */}
+                      <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
+                        theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
+                      }`}>
+                        <div>
+                          <p className="text-xs font-bold text-neutral-500">MailboxLayer API (Backup)</p>
+                          <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Rotated syntax credential</p>
+                        </div>
+                        <div className="text-right font-mono">
+                          <span className="text-sm font-bold block">{mailboxLayerBackupStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
+                          <span className="text-[10px] text-emerald-500">{mailboxLayerBackupStats.periodCount} in period</span>
+                        </div>
+                      </div>
+
+                      {/* MailboxLayer API (Fallback) */}
+                      <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
+                        theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
+                      }`}>
+                        <div>
+                          <p className="text-xs font-bold text-neutral-500">MailboxLayer API (Fallback)</p>
+                          <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Fallback syntax check</p>
+                        </div>
+                        <div className="text-right font-mono">
+                          <span className="text-sm font-bold block">{mailboxLayerFallbackStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
+                          <span className="text-[10px] text-emerald-500">{mailboxLayerFallbackStats.periodCount} in period</span>
                         </div>
                       </div>
 
