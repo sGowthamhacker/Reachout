@@ -48,32 +48,21 @@ body {
    LIGHT THEME SUPPORT OVERRIDES (High contrast, modern Slate)
    -------------------------------------------------------------------- */
 
-/* Smooth color transitions for dynamic UI shifts */
+/* Smooth color transitions for dynamic UI shifts optimized for rendering performance */
 #app-root-layout,
 #app-sidebar,
 header,
 main,
 footer,
-div,
 aside,
 section,
 button,
-span,
-p,
-h1,
-h2,
-h3,
-h4,
 a,
 input,
-textarea,
-tbody,
-tr,
-td,
-th {
+textarea {
   transition-property: background-color, border-color, color, box-shadow;
-  transition-duration: 250ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 350ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 #app-root-layout.theme-light {
@@ -647,7 +636,9 @@ th {
 
 /* Ensure modal/popup backdrop overlays remain beautifully dark and blurred even in light theme */
 #app-root-layout.theme-light .popup-backdrop,
-#app-root-layout .popup-backdrop {
+#app-root-layout.theme-light .bg-overlay-scrim,
+#app-root-layout .popup-backdrop,
+#app-root-layout .bg-overlay-scrim {
   background-color: rgba(0, 0, 0, 0.72) !important;
   backdrop-filter: blur(10px) !important;
   -webkit-backdrop-filter: blur(10px) !important;

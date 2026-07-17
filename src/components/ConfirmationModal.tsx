@@ -32,7 +32,7 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="absolute inset-0 bg-black/70 backdrop-blur-md popup-backdrop"
+            className="absolute inset-0 bg-overlay-scrim backdrop-blur-md popup-backdrop"
           />
           <motion.div
             initial={{ scale: 0.95, opacity: 0, y: 20 }}

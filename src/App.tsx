@@ -259,6 +259,22 @@ export default function App() {
     };
   }, []);
 
+  // Prevent body scrolling when mobile sidebar is open for smooth non-jumping overlay experience
+  useEffect(() => {
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      if (isMobile && isSidebarOpen) {
+        document.body.style.overflow = 'hidden';
+      } else {
+        document.body.style.overflow = '';
+      }
+    }
+    return () => {
+      if (typeof document !== 'undefined') {
+        document.body.style.overflow = '';
+      }
+    };
+  }, [isMobile, isSidebarOpen]);
+
   // Core Data sets
   const [smtpSettings, setSmtpSettings] = useState<SMTPSettings>(() => {
     if (typeof window !== 'undefined') {
@@ -1833,19 +1849,25 @@ export default function App() {
       </header>
 
       <div className="flex flex-1 overflow-hidden relative">
-        {/* Mobile Background Scrim overlay for tap outside dismissal */}
-        {isSidebarOpen && (
-          <div 
-            className="md:hidden absolute inset-0 bg-black/60 z-30 transition-opacity duration-300"
-            onClick={() => setIsSidebarOpen(false)}
-          />
-        )}
+        {/* Mobile Background Scrim overlay with fluid Framer Motion fade */}
+        <AnimatePresence>
+          {isMobile && isSidebarOpen && (
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+              className="md:hidden fixed inset-0 bg-overlay-scrim z-30 cursor-pointer"
+              onClick={() => setIsSidebarOpen(false)}
+            />
+          )}
+        </AnimatePresence>
 
         {/* Unified Slide-out Sidebar - slides elegantly on both mobile and desktop from left to right */}
         <div 
           className={`
-            absolute inset-y-0 left-0 z-40 bg-[#111111] h-full w-64
-            transition-transform duration-300 cubic-bezier(0.16, 1, 0.3, 1)
+            md:absolute fixed inset-y-0 left-0 z-40 bg-[#111111] h-full w-64 pt-16 md:pt-0
+            transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]
             ${isSidebarOpen ? 'translate-x-0 border-r border-neutral-800 shadow-2xl' : '-translate-x-full border-r-0'}
             shrink-0
           `}
@@ -1878,7 +1900,7 @@ export default function App() {
             paddingLeft: isMobile ? '1rem' : (isSidebarOpen ? '18rem' : '2rem'),
             paddingRight: isMobile ? '1rem' : '2rem',
           }}
-          transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+          transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
           className="flex-1 w-full overflow-y-auto px-4 sm:px-6 md:px-8 py-6 flex flex-col gap-6 md:gap-8"
         >
           

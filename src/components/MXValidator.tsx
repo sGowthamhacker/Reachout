@@ -23,7 +23,9 @@ import {
   Play,
   Pause,
   Square,
-  RotateCcw
+  RotateCcw,
+  Key,
+  BarChart3
 } from 'lucide-react';
 import { EmailTemplate, SMTPSettings, SendLog, Campaign, ValidationLog, UsageLog } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
@@ -666,7 +668,7 @@ export default function MXValidator({
               </div>
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {[
               {
                 id: "MailboxLayer API",
@@ -764,7 +766,7 @@ export default function MXValidator({
                   </div>
 
                   {/* Subtitle Description */}
-                  <div className="flex items-end justify-between gap-4 mt-0.5 relative z-10">
+                  <div className="flex items-center justify-between gap-4 mt-0.5 relative z-10">
                     <p className={`text-[9px] leading-relaxed line-clamp-1 flex-1 ${
                       isChecked 
                         ? (theme === 'light' ? 'text-slate-600' : 'text-amber-200/70') 
@@ -832,42 +834,46 @@ export default function MXValidator({
         </div>
 
         {/* API Usage Stats */}
-        <div className={`p-5 rounded-2xl shadow-sm border flex flex-col sm:flex-row justify-between gap-4 ${
-          theme === 'light' ? 'bg-white border-slate-200' : 'bg-[#111111] border-neutral-800'
-        }`}>
-          <div>
-            <h4 className={`text-sm font-semibold mb-1 ${theme === 'light' ? 'text-slate-800' : 'text-neutral-200'}`}>API Validation Usage</h4>
-            <p className={`text-xs ${theme === 'light' ? 'text-slate-500' : 'text-neutral-500'}`}>Total checks performed by your providers</p>
+        <div className="p-5 rounded-2xl shadow-sm border flex flex-col lg:flex-row justify-between gap-4 lg:items-center bg-white border-slate-200 dark:bg-[#111111] dark:border-neutral-800">
+          <div className="shrink-0">
+            <h4 className="text-sm font-semibold mb-1 text-slate-800 dark:text-neutral-200">API Validation Usage</h4>
+            <p className="text-xs text-slate-500 dark:text-neutral-500">Total checks performed by your providers</p>
           </div>
-          <div className="flex flex-wrap gap-4 sm:items-center">
-            <div className={`flex items-center gap-3 p-2.5 rounded-xl border ${theme === 'light' ? 'bg-slate-50 border-slate-100' : 'bg-neutral-900 border-neutral-800/80'}`}>
-              <div className="flex flex-col px-2">
-                <span className={`text-[9px] font-bold uppercase tracking-wide ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Total APIs</span>
-                <span className={`text-sm font-mono font-bold leading-tight ${theme === 'light' ? 'text-slate-700' : 'text-neutral-300'}`}>{apiKeyCounts.total} <span className="text-[10px] font-normal text-neutral-500">keys</span></span>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full lg:w-auto">
+            <div className="flex items-center gap-2.5 p-2.5 rounded-xl border bg-slate-50 border-slate-100 dark:bg-neutral-900 dark:border-neutral-800/80">
+              <div className="p-1.5 rounded-lg bg-amber-500/10 text-amber-500 shrink-0">
+                <Key className="w-4 h-4" />
+              </div>
+              <div className="flex flex-col min-w-0">
+                <span className="text-[9px] font-bold uppercase tracking-wide truncate text-slate-400 dark:text-neutral-500">Total APIs</span>
+                <span className="text-sm font-mono font-bold leading-tight text-slate-700 dark:text-neutral-300">{apiKeyCounts.total} <span className="text-[10px] font-normal text-neutral-500">keys</span></span>
               </div>
             </div>
-            <div className={`flex items-center gap-3 p-2.5 rounded-xl border ${theme === 'light' ? 'bg-slate-50 border-slate-100' : 'bg-neutral-900 border-neutral-800/80'}`}>
-              <div className="flex flex-col px-2">
-                <span className={`text-[9px] font-bold uppercase tracking-wide ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Total API Usage</span>
-                <span className={`text-sm font-mono font-bold leading-tight ${theme === 'light' ? 'text-slate-700' : 'text-neutral-300'}`}>{mailboxLayerCount + emailAwesomeCount} <span className="text-[10px] font-normal text-neutral-500">used</span></span>
+            <div className="flex items-center gap-2.5 p-2.5 rounded-xl border bg-slate-50 border-slate-100 dark:bg-neutral-900 dark:border-neutral-800/80">
+              <div className="p-1.5 rounded-lg bg-red-500/10 text-red-500 shrink-0">
+                <BarChart3 className="w-4 h-4" />
+              </div>
+              <div className="flex flex-col min-w-0">
+                <span className="text-[9px] font-bold uppercase tracking-wide truncate text-slate-400 dark:text-neutral-500">Total API Usage</span>
+                <span className="text-sm font-mono font-bold leading-tight text-slate-700 dark:text-neutral-300">{mailboxLayerCount + emailAwesomeCount} <span className="text-[10px] font-normal text-neutral-500">used</span></span>
               </div>
             </div>
-            <div className={`flex items-center gap-3 p-2.5 rounded-xl border ${theme === 'light' ? 'bg-slate-50 border-slate-100' : 'bg-neutral-900 border-neutral-800/80'}`}>
-              <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-500">
+            <div className="flex items-center gap-2.5 p-2.5 rounded-xl border bg-slate-50 border-slate-100 dark:bg-neutral-900 dark:border-neutral-800/80">
+              <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-500 shrink-0">
                 <Activity className="w-4 h-4" />
               </div>
-              <div className="flex flex-col pr-2">
-                <span className={`text-[9px] font-bold uppercase tracking-wide flex justify-between ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>MailboxLayer <span className="ml-2 font-normal">({apiKeyCounts.mailboxLayer} keys)</span></span>
-                <span className={`text-sm font-mono font-bold leading-tight ${theme === 'light' ? 'text-slate-700' : 'text-neutral-300'}`}>{mailboxLayerCount} <span className="text-[10px] font-normal text-neutral-500">used</span></span>
+              <div className="flex flex-col min-w-0">
+                <span className="text-[9px] font-bold uppercase tracking-wide flex justify-between gap-1 text-slate-400 dark:text-neutral-500">MailboxLayer <span className="font-normal text-[8px] opacity-80">({apiKeyCounts.mailboxLayer}k)</span></span>
+                <span className="text-sm font-mono font-bold leading-tight text-slate-700 dark:text-neutral-300">{mailboxLayerCount} <span className="text-[10px] font-normal text-neutral-500">used</span></span>
               </div>
             </div>
-            <div className={`flex items-center gap-3 p-2.5 rounded-xl border ${theme === 'light' ? 'bg-slate-50 border-slate-100' : 'bg-neutral-900 border-neutral-800/80'}`}>
-              <div className="p-1.5 rounded-lg bg-violet-500/10 text-violet-500">
+            <div className="flex items-center gap-2.5 p-2.5 rounded-xl border bg-slate-50 border-slate-100 dark:bg-neutral-900 dark:border-neutral-800/80">
+              <div className="p-1.5 rounded-lg bg-violet-500/10 text-violet-500 shrink-0">
                 <Sparkles className="w-4 h-4" />
               </div>
-              <div className="flex flex-col pr-2">
-                <span className={`text-[9px] font-bold uppercase tracking-wide flex justify-between ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>EmailAwesome <span className="ml-2 font-normal">({apiKeyCounts.emailAwesome} keys)</span></span>
-                <span className={`text-sm font-mono font-bold leading-tight ${theme === 'light' ? 'text-slate-700' : 'text-neutral-300'}`}>{emailAwesomeCount} <span className="text-[10px] font-normal text-neutral-500">used</span></span>
+              <div className="flex flex-col min-w-0">
+                <span className="text-[9px] font-bold uppercase tracking-wide flex justify-between gap-1 text-slate-400 dark:text-neutral-500">EmailAwesome <span className="font-normal text-[8px] opacity-80">({apiKeyCounts.emailAwesome}k)</span></span>
+                <span className="text-sm font-mono font-bold leading-tight text-slate-700 dark:text-neutral-300">{emailAwesomeCount} <span className="text-[10px] font-normal text-neutral-500">used</span></span>
               </div>
             </div>
           </div>
