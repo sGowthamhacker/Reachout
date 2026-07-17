@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS public.validation_logs (
 -- Enable RLS and create policies
 ALTER TABLE public.validation_logs ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Enable all operations for all users" ON public.validation_logs;
+
 CREATE POLICY "Enable all operations for all users"
 ON public.validation_logs
 AS PERMISSIVE FOR ALL

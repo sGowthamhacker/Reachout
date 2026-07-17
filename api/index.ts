@@ -743,7 +743,18 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
         { key: mbApiKey1, name: "MailboxLayer API" },
         { key: mbApiKey2, name: "MailboxLayer API (Backup)" },
         { key: mbApiKey3, name: "MailboxLayer API (Fallback)" }
-      ].filter(item => !!item.key && (!allowedProviders || allowedProviders.includes(item.name)));
+      ].filter(item => {
+        if (!item.key) return false;
+        if (!allowedProviders) return true;
+        if (allowedProviders.includes(item.name)) return true;
+        
+        // If primary is allowed, also allow Backup/Fallback as failovers
+        if (item.name.includes("Backup") && allowedProviders.includes("MailboxLayer API")) return true;
+        if (item.name.includes("Fallback") && allowedProviders.includes("MailboxLayer API")) return true;
+        if (item.name.includes("Fallback") && allowedProviders.includes("MailboxLayer API (Backup)")) return true;
+        
+        return false;
+      });
       
       const mbKeys = Array.from(new Map(mbKeysRaw.map(item => [item.key, item])).values());
       
@@ -751,6 +762,24 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
         for (let item of mbKeys) {
           try {
             data = await validateWithMailboxLayer(email, item.key!);
+            if (data && data.success === false && data.error && (data.error.code === 211 || data.error.type === "format_not_valid" || data.error.code === 210)) {
+              data = {
+                format_valid: false,
+                mx_found: false,
+                smtp_check: false,
+                catch_all: false,
+                role: false,
+                disposable: false,
+                free: false,
+                score: 0,
+                email: email,
+                reason: "Invalid format",
+                error: data.error.type || "format_not_valid"
+              };
+              isError = false;
+              provider = item.name;
+              break;
+            }
             isError = (data.hasOwnProperty('success') && data.success === false) || data.hasOwnProperty('error');
             if (!isError) {
               provider = item.name;
@@ -776,7 +805,18 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
         { key: eaApiKey1, name: "EmailAwesome API" },
         { key: eaApiKey2, name: "EmailAwesome API (Backup)" },
         { key: eaApiKey3, name: "EmailAwesome API (Fallback)" }
-      ].filter(item => !!item.key && (!allowedProviders || allowedProviders.includes(item.name)));
+      ].filter(item => {
+        if (!item.key) return false;
+        if (!allowedProviders) return true;
+        if (allowedProviders.includes(item.name)) return true;
+        
+        // If primary is allowed, also allow Backup/Fallback as failovers
+        if (item.name.includes("Backup") && allowedProviders.includes("EmailAwesome API")) return true;
+        if (item.name.includes("Fallback") && allowedProviders.includes("EmailAwesome API")) return true;
+        if (item.name.includes("Fallback") && allowedProviders.includes("EmailAwesome API (Backup)")) return true;
+        
+        return false;
+      });
 
       // Deduplicate keys
       const eaKeys: typeof eaKeysRaw = [];
@@ -811,20 +851,26 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
       const emailTrimmed = email.trim();
       const parts = emailTrimmed.split("@");
       
-      if ((!allowedProviders || allowedProviders.includes("EmailAwesome API (Fallback)")) && parts.length === 2 && /^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(parts[1])) {
+      const isFallbackAllowed = !allowedProviders || allowedProviders.length > 0;
+      
+      if (isFallbackAllowed && parts.length === 2 && /^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(parts[1])) {
+        let fallbackProviderName = "EmailAwesome API (Fallback)";
+        if (allowedProviders && allowedProviders.some(p => p.includes("MailboxLayer"))) {
+          fallbackProviderName = "MailboxLayer API (Fallback)";
+        }
         try {
           const addresses = await resolveMxAsync(parts[1].trim());
           const mxFound = addresses && addresses.length > 0;
           return res.json({
              status: "ok",
              isValid: false, // We mark this as false because DNS alone cannot verify the exact mailbox
-             data: { format_valid: true, mx_found: mxFound, smtp_check: false, fallback: true, provider: "EmailAwesome API (Fallback)", reason: "API limits reached. Domain exists but inbox cannot be verified." }
+             data: { format_valid: true, mx_found: mxFound, smtp_check: false, fallback: true, provider: fallbackProviderName, reason: "API limits reached. Domain exists but inbox cannot be verified." }
           });
         } catch (mxError) {
           return res.json({
              status: "ok",
              isValid: false,
-             data: { format_valid: true, mx_found: false, smtp_check: false, error: "DNS lookup failed", fallback: true, provider: "EmailAwesome API (Fallback)" }
+             data: { format_valid: true, mx_found: false, smtp_check: false, error: "DNS lookup failed", fallback: true, provider: fallbackProviderName }
           });
         }
       } else {
@@ -832,7 +878,7 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
              status: "ok",
              isValid: false,
              data: { format_valid: false, mx_found: false, smtp_check: false, error: "Validation failed or skipped", fallback: false, provider: "None" }
-         });
+          });
       }
     }
 

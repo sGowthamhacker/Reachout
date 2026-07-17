@@ -22,7 +22,8 @@ import {
   Activity,
   Play,
   Pause,
-  Square
+  Square,
+  RotateCcw
 } from 'lucide-react';
 import { EmailTemplate, SMTPSettings, SendLog, Campaign, ValidationLog, UsageLog } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
@@ -124,6 +125,7 @@ export default function MXValidator({
   };
 
   const [apiKeyCounts, setApiKeyCounts] = useState({ mailboxLayer: 0, emailAwesome: 0, total: 0 });
+  const [localResetTimestamp, setLocalResetTimestamp] = useState<number | null>(null);
 
   useEffect(() => {
     const fetchApiCounts = async () => {
@@ -159,18 +161,34 @@ export default function MXValidator({
 
   const now = new Date();
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+
+  const getDaysUntilReset = () => {
+    const today = new Date();
+    const year = today.getFullYear();
+    const month = today.getMonth();
+    const nextMonth = new Date(year, month + 1, 1);
+    const diffTime = nextMonth.getTime() - today.getTime();
+    return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  };
+
+  const getNextMonthResetDateStr = () => {
+    const today = new Date();
+    const nextMonth = new Date(today.getFullYear(), today.getMonth() + 1, 1);
+    return nextMonth.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  };
   
   const hasUsageTable = apiUsage.length > 0;
   const getProviderCounts = (providerName: string) => {
+    const filterTimestamp = localResetTimestamp || startOfMonth;
     if (hasUsageTable) {
       return apiUsage.filter(u => {
         if (u.type !== 'validation' || u.provider !== providerName) return false;
-        return new Date(u.timestamp).getTime() >= startOfMonth;
+        return new Date(u.timestamp).getTime() >= filterTimestamp;
       }).length;
     }
     return validationLogs.filter(log => {
       if (log.provider !== providerName) return false;
-      return new Date(log.timestamp).getTime() >= startOfMonth;
+      return new Date(log.timestamp).getTime() >= filterTimestamp;
     }).length;
   };
 
@@ -555,24 +573,97 @@ export default function MXValidator({
             ? 'bg-gradient-to-b from-white to-slate-50/50 border-slate-200/80 shadow-sm' 
             : 'bg-[#181818] border-neutral-800/80 shadow-lg shadow-black/20'
         }`}>
-          <div className="mb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div>
+          <style>{`
+            @keyframes goldShimmer {
+              0% {
+                transform: translateX(-150%) skewX(-25deg);
+              }
+              50% {
+                transform: translateX(150%) skewX(-25deg);
+              }
+              100% {
+                transform: translateX(150%) skewX(-25deg);
+              }
+            }
+            .gold-shimmer-effect {
+              position: absolute;
+              inset: 0;
+              width: 200%;
+              height: 100%;
+              background: linear-gradient(
+                90deg,
+                transparent,
+                rgba(217, 119, 6, 0.06) 25%,
+                rgba(255, 255, 255, 0.15) 50%,
+                rgba(217, 119, 6, 0.06) 75%,
+                transparent
+              );
+              animation: goldShimmer 4s infinite linear;
+              pointer-events: none;
+              z-index: 1;
+            }
+          `}</style>
+          <div className="mb-5 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+            <div className="flex-1 min-w-0">
               <h4 className={`text-sm font-bold tracking-tight mb-1 flex items-center gap-2 ${
                 theme === 'light' ? 'text-slate-800' : 'text-neutral-200'
               }`}>
                 <ShieldCheck className="w-4 h-4 text-red-500" />
                 Provider Priority Queue
               </h4>
-              <p className={`text-[11px] ${theme === 'light' ? 'text-slate-500' : 'text-neutral-400'}`}>
+              <p className={`text-[11px] leading-relaxed ${theme === 'light' ? 'text-slate-500' : 'text-neutral-400'}`}>
                 Select which APIs to query. The system will cascade through them in this exact order.
               </p>
+              <div className="flex items-center gap-2 mt-2 flex-wrap">
+                <span className={`text-[9px] font-mono px-2 py-0.5 rounded border ${
+                  theme === 'light'
+                    ? 'bg-amber-50/50 border-amber-200 text-amber-700'
+                    : 'bg-amber-950/20 border-amber-900/40 text-amber-400'
+                }`}>
+                  Monthly Reset: In {getDaysUntilReset()} days ({getNextMonthResetDateStr()})
+                </span>
+                <span className={`text-[9px] font-mono px-2 py-0.5 rounded border ${
+                  theme === 'light'
+                    ? 'bg-emerald-50/50 border-emerald-200 text-emerald-700'
+                    : 'bg-emerald-950/20 border-emerald-900/40 text-emerald-400'
+                }`}>
+                  Status: Auto-Resetting Active
+                </span>
+                {localResetTimestamp && (
+                  <span className={`text-[9px] font-mono px-2 py-0.5 rounded border ${
+                    theme === 'light'
+                      ? 'bg-rose-50/50 border-rose-200 text-rose-700'
+                      : 'bg-rose-950/20 border-rose-900/40 text-rose-400'
+                  }`}>
+                    Simulated Reset Active
+                  </span>
+                )}
+              </div>
             </div>
-            <div className={`text-[10px] font-mono px-2 py-0.5 rounded border self-start sm:self-center ${
-              theme === 'light'
-                ? 'bg-slate-100/80 border-slate-200/60 text-slate-500'
-                : 'bg-neutral-900 border-neutral-800 text-neutral-400'
-            }`}>
-              {allowedProviders.length} ACTIVE
+            <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setLocalResetTimestamp(Date.now());
+                  addToast('All monthly API usage counters have been simulated to reset to 0.', 'success');
+                }}
+                className={`text-[10px] font-mono font-medium px-2 py-1.5 rounded border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  theme === 'light'
+                    ? 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900'
+                    : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-neutral-400 hover:text-white'
+                }`}
+                title="Reset monthly counter simulation for testing"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Reset Counter
+              </button>
+              <div className={`text-[10px] font-mono px-2 py-1.5 rounded border ${
+                theme === 'light'
+                  ? 'bg-slate-100/80 border-slate-200/60 text-slate-500'
+                  : 'bg-neutral-900 border-neutral-800 text-neutral-400'
+              }`}>
+                {allowedProviders.length} ACTIVE
+              </div>
             </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -621,36 +712,32 @@ export default function MXValidator({
               }
             ].map((item, index) => {
               const isChecked = allowedProviders.includes(item.id);
+              const usageCount = getProviderCounts(item.id);
+              const limit = item.id.includes("MailboxLayer") ? 250 : 1000;
+              const percentage = Math.min(100, (usageCount / limit) * 100);
+
               return (
                  <label 
                   key={item.id} 
-                  className={`flex flex-col gap-3 p-3 sm:p-4 rounded-xl border cursor-pointer select-none transition-all duration-300 relative overflow-hidden ${
+                  className={`flex flex-col gap-2.5 p-3 sm:p-3.5 rounded-xl border cursor-pointer select-none transition-all duration-300 relative overflow-hidden ${
                     isChecked 
                       ? (theme === 'light' 
-                          ? 'bg-white border-red-500 shadow-md text-slate-800' 
-                          : 'bg-neutral-900 border-red-500/60 text-neutral-100 shadow-[0_4px_20px_rgba(0,0,0,0.3)]') 
+                          ? 'bg-gradient-to-r from-amber-50/10 via-white to-amber-50/10 border-amber-500 shadow-sm text-slate-800' 
+                          : 'bg-gradient-to-r from-neutral-950 via-[#1c1605] to-neutral-950 border-amber-500/60 text-neutral-100 shadow-[0_4px_16px_rgba(217,119,6,0.15)]') 
                       : (theme === 'light' 
                           ? 'bg-white hover:bg-slate-50/50 border-slate-200 hover:border-slate-300 hover:shadow-xs text-slate-600' 
                           : 'bg-neutral-900 hover:bg-[#202020] border-neutral-800/80 hover:border-neutral-700/80 hover:shadow-md text-neutral-400')
                   } ${(isValidating || sendingState === 'sending') ? 'opacity-50 pointer-events-none' : 'hover:-translate-y-0.5'}`}
                 >
+                  {isChecked && <div className="gold-shimmer-effect" />}
 
-                  <div className="flex items-center justify-between gap-2.5 min-w-0">
+                  <div className="flex items-center justify-between gap-2 min-w-0 relative z-10">
                     <div className="flex items-center gap-2 min-w-0 flex-1">
-                      {/* Priority Number Indicator */}
-                      <div className={`flex items-center justify-center w-6 h-6 rounded-lg text-[10px] font-mono font-bold border shrink-0 transition-all duration-300 ${
-                        isChecked
-                          ? (theme === 'light' ? 'bg-red-500 border-red-400 text-white shadow-sm' : 'bg-red-500/20 border-red-500/30 text-red-400')
-                          : (theme === 'light' ? 'bg-slate-50 border-slate-200 text-slate-400' : 'bg-neutral-800/80 border-neutral-800 text-neutral-500')
-                      }`}>
-                        {index + 1}
-                      </div>
-
                       {/* Provider Type Icon */}
-                      <div className={`p-1.5 rounded-lg border shrink-0 transition-all duration-300 ${
+                      <div className={`p-1 rounded-md border shrink-0 transition-all duration-300 ${
                         isChecked
-                          ? (theme === 'light' ? 'bg-red-50 border-red-100 text-red-500' : 'bg-red-950/40 border-red-500/20 text-red-400')
-                          : (theme === 'light' ? 'bg-slate-50 border-slate-100 text-slate-400' : 'bg-neutral-800/80 border-neutral-800/60 text-neutral-500')
+                          ? 'bg-rose-500/10 border-rose-500/30 text-rose-500'
+                          : (theme === 'light' ? 'bg-rose-50 border-rose-100 text-rose-500 shadow-xs' : 'bg-rose-950/20 border-rose-900/40 text-rose-400')
                       }`}>
                         {item.icon}
                       </div>
@@ -659,7 +746,7 @@ export default function MXValidator({
                         <span className={`text-[11px] sm:text-xs font-bold leading-tight tracking-tight truncate ${
                           isChecked 
                             ? (theme === 'light' ? 'text-slate-900' : 'text-white') 
-                            : (theme === 'light' ? 'text-slate-700' : 'text-neutral-300')
+                             : (theme === 'light' ? 'text-slate-700' : 'text-neutral-300')
                         }`}>
                           {item.name}
                         </span>
@@ -667,9 +754,9 @@ export default function MXValidator({
                     </div>
 
                     {/* Elegant tag badge */}
-                    <span className={`text-[8px] font-mono font-bold tracking-wider px-1.5 py-0.5 rounded-md border shrink-0 transition-all ${
+                    <span className={`text-[7px] font-mono font-bold tracking-wider px-1 py-0.5 rounded border shrink-0 transition-all ${
                       isChecked
-                        ? (theme === 'light' ? 'bg-red-100 border-red-200/50 text-red-700' : 'bg-red-500/20 border-red-500/30 text-red-300')
+                        ? (theme === 'light' ? 'bg-amber-100 border-amber-200/50 text-amber-700' : 'bg-amber-500/20 border-amber-500/30 text-amber-300')
                         : (theme === 'light' ? 'bg-slate-100 border-slate-200 text-slate-500' : 'bg-neutral-800 border-neutral-800 text-neutral-500')
                     }`}>
                       {item.tag}
@@ -677,10 +764,10 @@ export default function MXValidator({
                   </div>
 
                   {/* Subtitle Description */}
-                  <div className="flex items-end justify-between gap-4 mt-0.5">
-                    <p className={`text-[10px] leading-relaxed line-clamp-1 flex-1 ${
+                  <div className="flex items-end justify-between gap-4 mt-0.5 relative z-10">
+                    <p className={`text-[9px] leading-relaxed line-clamp-1 flex-1 ${
                       isChecked 
-                        ? (theme === 'light' ? 'text-slate-600' : 'text-red-200/70') 
+                        ? (theme === 'light' ? 'text-slate-600' : 'text-amber-200/70') 
                         : (theme === 'light' ? 'text-slate-500' : 'text-neutral-400')
                     }`}>
                       {item.desc}
@@ -701,15 +788,39 @@ export default function MXValidator({
                         }}
                         disabled={isValidating || sendingState === 'sending'}
                       />
-                      <div className={`w-8 h-5 rounded-full p-0.5 transition-colors duration-300 relative ${
+                      <div className={`w-7 h-4 rounded-full p-0.5 transition-colors duration-300 relative ${
                         isChecked 
-                          ? 'bg-red-500' 
+                          ? 'bg-amber-500' 
                           : (theme === 'light' ? 'bg-slate-200' : 'bg-neutral-800')
                       }`}>
-                        <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-300 ${
+                        <div className={`w-3 h-3 rounded-full bg-white shadow-sm transition-transform duration-300 ${
                           isChecked ? 'translate-x-3' : 'translate-x-0'
                         }`} />
                       </div>
+                    </div>
+                  </div>
+
+                  {/* Responsive Month-wise Usage Indicator */}
+                  <div className="mt-1.5 pt-1.5 border-t border-dashed border-neutral-800/10 dark:border-neutral-800/60 relative z-10">
+                    <div className="flex justify-between text-[8px] font-mono font-semibold mb-1">
+                      <span className={theme === 'light' ? 'text-slate-500' : 'text-neutral-400'}>
+                        Month's Usage: <span className={theme === 'light' ? 'text-slate-900 font-bold' : 'text-neutral-200 font-bold'}>{usageCount}</span> / {limit} queries
+                      </span>
+                      <span className={isChecked ? 'text-amber-500 font-bold' : 'text-neutral-500'}>
+                        {Math.round(percentage)}%
+                      </span>
+                    </div>
+                    <div className={`w-full h-1 rounded-full overflow-hidden ${
+                      theme === 'light' ? 'bg-slate-100' : 'bg-neutral-950'
+                    }`}>
+                      <div 
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          isChecked 
+                            ? 'bg-amber-500 shadow-[0_0_8px_rgba(217,119,6,0.5)]' 
+                            : 'bg-neutral-700/60'
+                        }`}
+                        style={{ width: `${percentage}%` }}
+                      />
                     </div>
                   </div>
                 </label>
