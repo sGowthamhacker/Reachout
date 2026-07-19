@@ -127,15 +127,35 @@ export default function App() {
     checkSession();
   }, []);
 
+  const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
+
   const handleLogout = async () => {
+    setIsLoggingOut(true);
+    // Allow the overlay to fade in completely
+    await new Promise(resolve => setTimeout(resolve, 500));
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
     } finally {
-      setIsAuthenticated(false);
+      // Clean local storage keys
       localStorage.removeItem('isAuthenticated');
       localStorage.removeItem('userRole');
       localStorage.removeItem('userEmail');
-      addToast('Session terminated.', 'success');
+
+      // Reset in-memory React state variables
+      setIsAuthenticated(false);
+      setCampaigns([]);
+      setTemplates([]);
+      setLogs([]);
+      setValidationLogs([]);
+      setApiUsage([]);
+      setCampaignTags([]);
+      setNotifications([]);
+      setActiveSendingCampaignId(null);
+      setSendingStatuses({});
+
+      // Allow a brief moment for the components to mount while hidden
+      await new Promise(resolve => setTimeout(resolve, 400));
+      setIsLoggingOut(false);
     }
   };
 
@@ -650,15 +670,19 @@ export default function App() {
 
         const savedCampaigns = localStorage.getItem(getStorageKey('campaigns'));
         if (savedCampaigns) setCampaigns(JSON.parse(savedCampaigns));
+        else setCampaigns([]);
 
         const savedLogs = localStorage.getItem(getStorageKey('logs'));
         if (savedLogs) setLogs(JSON.parse(savedLogs));
+        else setLogs([]);
 
         const savedValidationLogs = localStorage.getItem(getStorageKey('validationLogs'));
         if (savedValidationLogs) setValidationLogs(JSON.parse(savedValidationLogs));
+        else setValidationLogs([]);
 
         const savedApiUsage = localStorage.getItem(getStorageKey('apiUsage'));
         if (savedApiUsage) setApiUsage(JSON.parse(savedApiUsage));
+        else setApiUsage([]);
 
         // Load active SMTP configuration from backend API
         try {
@@ -728,8 +752,9 @@ export default function App() {
           }
         }
 
-        // If the logged-in user is a normal user (non-admin), we keep their data strictly isolated and 100% fresh in localStorage
+        // If the logged-in user is a normal user (non-admin), we keep their templates/campaigns in localStorage but load/sync their logs from Supabase securely
         if (userRole === 'user') {
+          setCampaignTags([]);
           const localTemplates = localStorage.getItem(getStorageKey('templates'));
           if (!localTemplates) {
             const { DEFAULT_SECURITY_TEMPLATES } = await import('./data/securityTemplates');
@@ -738,6 +763,62 @@ export default function App() {
           } else {
             setTemplates(JSON.parse(localTemplates));
           }
+          
+          const localCampaigns = localStorage.getItem(getStorageKey('campaigns'));
+          if (localCampaigns) setCampaigns(JSON.parse(localCampaigns));
+          else setCampaigns([]);
+
+          // 1. Isolated Fetch logs for normal user (where sender === userEmail)
+          try {
+            const { data: logsData } = await supabase.from('logs').select('*').eq('sender', userEmail).order('timestamp', { ascending: false });
+            if (logsData && logsData.length > 0) {
+              setLogs(logsData);
+              saveToStorage('logs', logsData);
+            } else {
+              const localLogs = localStorage.getItem(getStorageKey('logs'));
+              if (localLogs) setLogs(JSON.parse(localLogs));
+              else setLogs([]);
+            }
+          } catch (e) {
+            console.log('User logs fetch failed:', e);
+            const localLogs = localStorage.getItem(getStorageKey('logs'));
+            if (localLogs) setLogs(JSON.parse(localLogs));
+          }
+
+          // 2. Isolated Fetch validation logs for normal user (where user_email === userEmail)
+          try {
+            const { data: valLogsData } = await supabase.from('validation_logs').select('*').eq('user_email', userEmail).order('timestamp', { ascending: false });
+            if (valLogsData && valLogsData.length > 0) {
+              setValidationLogs(valLogsData);
+              saveToStorage('validationLogs', valLogsData);
+            } else {
+              const localValidationLogs = localStorage.getItem(getStorageKey('validationLogs'));
+              if (localValidationLogs) setValidationLogs(JSON.parse(localValidationLogs));
+              else setValidationLogs([]);
+            }
+          } catch (e) {
+            console.log('User validation logs fetch failed:', e);
+            const localValidationLogs = localStorage.getItem(getStorageKey('validationLogs'));
+            if (localValidationLogs) setValidationLogs(JSON.parse(localValidationLogs));
+          }
+
+          // 3. Isolated Fetch API usage for normal user (where email === userEmail)
+          try {
+            const { data: apiUsageData } = await supabase.from('api_usage').select('*').eq('email', userEmail).order('timestamp', { ascending: false });
+            if (apiUsageData && apiUsageData.length > 0) {
+              setApiUsage(apiUsageData);
+              saveToStorage('apiUsage', apiUsageData);
+            } else {
+              const localApiUsage = localStorage.getItem(getStorageKey('apiUsage'));
+              if (localApiUsage) setApiUsage(JSON.parse(localApiUsage));
+              else setApiUsage([]);
+            }
+          } catch (e) {
+            console.log('User api_usage fetch failed:', e);
+            const localApiUsage = localStorage.getItem(getStorageKey('apiUsage'));
+            if (localApiUsage) setApiUsage(JSON.parse(localApiUsage));
+          }
+
           setIsLoading(false);
           return;
         }
@@ -846,7 +927,7 @@ export default function App() {
     let notificationsSubscription: any = null;
 
     if (userRole !== 'user') {
-      // Set up real-time subscriptions
+      // Set up real-time subscriptions for admin
       logsSubscription = supabase.channel('public:logs')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'logs' }, async () => {
           const { data: logsData } = await supabase.from('logs').select('*').order('timestamp', { ascending: false });
@@ -914,17 +995,46 @@ export default function App() {
           }
         })
         .subscribe();
+    } else {
+      // Set up real-time subscriptions for user role
+      logsSubscription = supabase.channel(`public:logs:${userEmail}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'logs' }, async () => {
+          const { data: logsData } = await supabase.from('logs').select('*').eq('sender', userEmail).order('timestamp', { ascending: false });
+          if (logsData) {
+            setLogs(logsData);
+            saveToStorage('logs', logsData);
+          }
+        })
+        .subscribe();
+
+      validationLogsSubscription = supabase.channel(`public:validation_logs:${userEmail}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'validation_logs' }, async () => {
+          const { data: valLogsData } = await supabase.from('validation_logs').select('*').eq('user_email', userEmail).order('timestamp', { ascending: false });
+          if (valLogsData) {
+            setValidationLogs(valLogsData);
+            saveToStorage('validationLogs', valLogsData);
+          }
+        })
+        .subscribe();
+
+      apiUsageSubscription = supabase.channel(`public:api_usage:${userEmail}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'api_usage' }, async () => {
+          const { data: apiUsageData } = await supabase.from('api_usage').select('*').eq('email', userEmail).order('timestamp', { ascending: false });
+          if (apiUsageData) {
+            setApiUsage(apiUsageData);
+            saveToStorage('apiUsage', apiUsageData);
+          }
+        })
+        .subscribe();
     }
 
     return () => {
-      if (userRole !== 'user') {
-        if (logsSubscription) supabase.removeChannel(logsSubscription);
-        if (campaignsSubscription) supabase.removeChannel(campaignsSubscription);
-        if (templatesSubscription) supabase.removeChannel(templatesSubscription);
-        if (validationLogsSubscription) supabase.removeChannel(validationLogsSubscription);
-        if (apiUsageSubscription) supabase.removeChannel(apiUsageSubscription);
-        if (notificationsSubscription) supabase.removeChannel(notificationsSubscription);
-      }
+      if (logsSubscription) supabase.removeChannel(logsSubscription);
+      if (campaignsSubscription) supabase.removeChannel(campaignsSubscription);
+      if (templatesSubscription) supabase.removeChannel(templatesSubscription);
+      if (validationLogsSubscription) supabase.removeChannel(validationLogsSubscription);
+      if (apiUsageSubscription) supabase.removeChannel(apiUsageSubscription);
+      if (notificationsSubscription) supabase.removeChannel(notificationsSubscription);
     };
   }, [isAuthenticated, userRole, userEmail]);
 
@@ -1141,7 +1251,6 @@ export default function App() {
       return next;
     });
 
-    if (userRole === 'user') return;
     try {
       const { error } = await supabase.from('api_usage').insert(logsWithId);
       if (error) console.error('Insert api_usage failed:', error);
@@ -1167,7 +1276,6 @@ export default function App() {
     }));
     await handleAddApiUsage(usagePayload);
 
-    if (userRole === 'user') return;
     try {
       // Map campaignId to campaign_id if needed, but here we assume the DB column might be named campaignId or campaign_id
       // Let's use the exact names from our SendLog interface for now or check supabase_schema.sql
@@ -1179,7 +1287,8 @@ export default function App() {
         campaignName: log.launchId ? `${log.campaignName} [LID:${log.launchId}]` : log.campaignName,
         status: log.status,
         timestamp: log.timestamp,
-        error: log.error
+        error: log.error,
+        sender: userEmail || 'unknown'
       }));
       await supabase.from('logs').insert(dbPayload);
     } catch (e) {
@@ -1204,9 +1313,18 @@ export default function App() {
     }));
     await handleAddApiUsage(usagePayload);
 
-    if (userRole === 'user') return;
     try {
-      const { error } = await supabase.from('validation_logs').insert(newLogs);
+      const dbPayload = newLogs.map(log => ({
+        id: log.id,
+        email: log.email,
+        isValid: log.isValid,
+        mxRecords: log.mxRecords || null,
+        error: log.error || null,
+        details: log.details || null,
+        timestamp: log.timestamp || new Date().toISOString(),
+        user_email: userEmail || 'unknown'
+      }));
+      const { error } = await supabase.from('validation_logs').insert(dbPayload);
       if (error) console.error('Insert validation logs failed:', error);
     } catch (e) {
       console.log('Insert validation logs failed:', e);
@@ -1516,27 +1634,6 @@ export default function App() {
     return <SleekLoader theme={theme} />;
   }
 
-  if (!isAuthenticated) {
-    return (
-      <>
-        <Login 
-          theme={theme}
-          toggleTheme={toggleTheme}
-          onLogin={(role, email) => {
-            setIsAuthenticated(true);
-            setUserRole(role as 'admin' | 'user');
-            setUserEmail(email || '');
-            localStorage.setItem('isAuthenticated', 'true');
-            localStorage.setItem('userRole', role);
-            localStorage.setItem('userEmail', email || '');
-            addToast(`Authentication Handshake Verified. Welcome back, ${role === 'admin' ? 'Admin' : 'User'}.`, 'success');
-          }} 
-        />
-        <Toasts toasts={toasts} removeToast={removeToast} />
-      </>
-    );
-  }
-
   const replyNotifications = notifications.filter(n => {
     if (!n || n.isRead) return false;
     const itemEmail = n.recipientEmail?.trim().toLowerCase();
@@ -1550,13 +1647,16 @@ export default function App() {
   });
 
   return (
-    <div className={`flex flex-col bg-[#0a0a0a] h-[100dvh] overflow-hidden text-gray-300 antialiased font-sans ${theme === 'light' ? 'theme-light' : 'theme-dark'}`} id="app-root-layout">
+    <>
+      {isAuthenticated ? (
+        <div className={`flex flex-col bg-[#0a0a0a] h-[100dvh] overflow-hidden text-gray-300 antialiased font-sans ${theme === 'light' ? 'theme-light' : 'theme-dark'}`} id="app-root-layout">
       {/* Top Navigation Bar */}
       <header className="h-16 shrink-0 bg-[#111111] border-b border-neutral-800 flex items-center justify-between px-4 sm:px-6 sticky top-0 z-50">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
             <motion.div
               id="top-logo-container"
+              whileHover={isLogoActive ? undefined : { scale: 1.05 }}
               animate={isLogoActive ? {
                 scale: [1, 1.45, 0.9, 1.15, 1],
                 rotate: [0, 20, -20, 380, 360],
@@ -1566,21 +1666,35 @@ export default function App() {
                   "0 0 15px rgba(220, 38, 38, 0.5)",
                   "0 0 0px rgba(220, 38, 38, 0)"
                 ]
-              } : {}}
+              } : {
+                scale: 1,
+                rotate: 0,
+                boxShadow: "0 0 0px rgba(220, 38, 38, 0)"
+              }}
               transition={isLogoActive ? {
                 duration: 1.3,
                 ease: "easeInOut"
-              } : {}}
-              className="w-8 h-8 rounded bg-red-600 flex items-center justify-center text-white shadow-sm hover:scale-105 transition-all duration-200 overflow-hidden relative"
+              } : {
+                duration: 0.3
+              }}
+              className="w-8 h-8 rounded bg-red-600 flex items-center justify-center text-white shadow-sm overflow-hidden relative cursor-pointer"
             >
               <motion.div
-                animate={{
+                animate={isLogoActive ? {
+                  scale: [1, 1.25, 1],
+                  rotate: [0, 720],
+                  x: 0,
+                  y: 0,
+                } : {
                   x: [0, 10, -10, 0],
                   y: [0, -10, 10, 0],
                   rotate: [0, 360],
                   opacity: [1, 0.8, 1],
                 }}
-                transition={{
+                transition={isLogoActive ? {
+                  duration: 1.3,
+                  ease: "easeInOut"
+                } : {
                   duration: 1.2,
                   repeat: Infinity,
                   repeatDelay: 1.8, // 1.2 + 1.8 = 3 sec cycle
@@ -1609,7 +1723,10 @@ export default function App() {
                 animate={isLogoActive ? {
                   scale: [1, 1.12, 0.96, 1.05, 1],
                   color: ["#ffffff", "#ef4444", "#ffffff"]
-                } : {}}
+                } : {
+                  scale: 1,
+                  color: "#ffffff"
+                }}
                 transition={{ duration: 1.1, ease: "easeInOut" }}
                 className="text-white font-black text-xl tracking-tighter uppercase font-title leading-tight"
               >
@@ -1901,7 +2018,7 @@ export default function App() {
             paddingRight: isMobile ? '1rem' : '2rem',
           }}
           transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-          className="flex-1 w-full overflow-y-auto px-4 sm:px-6 md:px-8 py-6 flex flex-col gap-6 md:gap-8"
+          className="flex-1 w-full min-w-0 overflow-y-auto px-4 sm:px-6 md:px-8 py-6 flex flex-col gap-6 md:gap-8"
         >
           
           {/* Dynamic Inner View Switcher */}
@@ -2203,6 +2320,7 @@ export default function App() {
                         theme={theme}
                         apiUsage={apiUsage}
                         validationLogs={validationLogs}
+                        userRole={userRole}
                       />
                     )}
 
@@ -2240,7 +2358,6 @@ export default function App() {
           <footer className="py-4 border-t border-neutral-800 text-[10px] text-neutral-500 shrink-0 font-sans flex flex-col sm:flex-row justify-between items-center gap-3 mt-8">
             <span className="text-center sm:text-left">© 2026 CampSec. All rights reserved.</span>
           </footer>
-          <Toasts toasts={toasts} removeToast={removeToast} />
 
           <AIChatAssistant 
             fetchWithAuth={fetchWithAuth} 
@@ -2262,5 +2379,66 @@ export default function App() {
         </motion.main>
       </div>
     </div>
+      ) : (
+        <Login 
+          theme={theme}
+          toggleTheme={toggleTheme}
+          onLogin={(role, email) => {
+            setIsAuthenticated(true);
+            setUserRole(role as 'admin' | 'user');
+            setUserEmail(email || '');
+            localStorage.setItem('isAuthenticated', 'true');
+            localStorage.setItem('userRole', role);
+            localStorage.setItem('userEmail', email || '');
+            addToast(`Authentication Handshake Verified. Welcome back, ${role === 'admin' ? 'Admin' : 'User'}.`, 'success');
+          }} 
+        />
+      )}
+
+      <Toasts toasts={toasts} removeToast={removeToast} />
+
+      <AnimatePresence>
+        {isLoggingOut && (
+          <motion.div
+            key="logout-overlay-global"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.4, ease: 'easeInOut' }}
+            className={`fixed inset-0 z-[10000] flex flex-col items-center justify-center gap-4 ${
+              theme === 'light' ? 'bg-white text-slate-800' : 'bg-[#0a0a0a] text-white'
+            }`}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ delay: 0.05, duration: 0.25 }}
+              className="flex flex-col items-center gap-3 text-center"
+            >
+              <div className="relative w-10 h-10">
+                <span className={`absolute inset-0 rounded-full border-2 ${
+                  theme === 'light' ? 'border-slate-200' : 'border-neutral-800'
+                }`} />
+                <motion.span
+                  className="absolute inset-0 rounded-full border-2 border-t-red-500 border-l-transparent border-r-transparent border-b-transparent"
+                  animate={{ rotate: 360 }}
+                  transition={{ repeat: Infinity, duration: 0.8, ease: 'linear' }}
+                />
+              </div>
+              <p className={`text-xs font-semibold font-mono tracking-wider uppercase mt-2 ${
+                theme === 'light' ? 'text-slate-600' : 'text-neutral-300'
+              }`}>
+                Securing session...
+              </p>
+              <p className={`text-[10px] font-medium font-sans ${
+                theme === 'light' ? 'text-slate-400' : 'text-neutral-500'
+              }`}>
+                Safe sign-out in progress. Goodbye.
+              </p>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
   );
 }

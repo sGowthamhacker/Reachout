@@ -125,7 +125,8 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToas
   const currentOffsetPanel = useRef({ x: 0, y: 0 });
 
   const handlePointerDownLauncher = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0) return; // Left click only
+    if (isLaunching) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return; // Left click only for mice
     e.preventDefault();
     
     dragStartLauncher.current = { x: e.clientX, y: e.clientY };
@@ -137,6 +138,7 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToas
   };
 
   const handlePointerMoveLauncher = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (isLaunching) return;
     if (!isDraggingLauncher) return;
     e.preventDefault();
     
@@ -163,11 +165,10 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToas
   const handlePointerUpLauncher = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (!isDraggingLauncher) return;
     setIsDraggingLauncher(false);
-    e.currentTarget.releasePointerCapture(e.pointerId);
-    
-    // Tap/Click threshold
-    if (dragTotalDistanceLauncher.current < 5) {
-      handleOpenChat();
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch (err) {
+      console.warn("Failed to release pointer capture", err);
     }
   };
 
@@ -376,7 +377,12 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToas
             onPointerDown={handlePointerDownLauncher}
             onPointerMove={handlePointerMoveLauncher}
             onPointerUp={handlePointerUpLauncher}
-            disabled={isLaunching}
+            onClick={() => {
+              if (isLaunching) return;
+              if (dragTotalDistanceLauncher.current < 6) {
+                handleOpenChat();
+              }
+            }}
             style={{
               x: launcherOffset.x,
               y: launcherOffset.y,

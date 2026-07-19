@@ -67,7 +67,8 @@ CREATE TABLE IF NOT EXISTS logs (
     campaign_name TEXT,
     status TEXT,
     error TEXT,
-    timestamp TIMESTAMPTZ DEFAULT now()
+    timestamp TIMESTAMPTZ DEFAULT now(),
+    sender TEXT
 );
 
 -- 5b. Validation Logs (Email status verification history)
@@ -78,7 +79,8 @@ CREATE TABLE IF NOT EXISTS validation_logs (
     "mxRecords" JSONB,
     error TEXT,
     details TEXT,
-    timestamp TIMESTAMPTZ DEFAULT now()
+    timestamp TIMESTAMPTZ DEFAULT now(),
+    user_email TEXT
 );
 
 -- 5c. Notifications (System alerts and company replies history)
@@ -108,6 +110,14 @@ CREATE TABLE IF NOT EXISTS sessions (
     email TEXT NOT NULL,
     "expiresAt" TIMESTAMPTZ NOT NULL,
     created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 7b. User-specific API Credentials
+CREATE TABLE IF NOT EXISTS user_api_keys (
+    email TEXT PRIMARY KEY,
+    mailboxlayer_key TEXT,
+    emailawesome_key TEXT,
+    updated_at TIMESTAMPTZ DEFAULT now()
 );
 
 -- INDEXES for performance

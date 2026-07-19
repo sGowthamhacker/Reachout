@@ -25,7 +25,8 @@ import {
   Square,
   RotateCcw,
   Key,
-  BarChart3
+  BarChart3,
+  Save
 } from 'lucide-react';
 import { EmailTemplate, SMTPSettings, SendLog, Campaign, ValidationLog, UsageLog } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
@@ -42,6 +43,7 @@ interface MXValidatorProps {
   theme?: 'dark' | 'light';
   apiUsage?: UsageLog[];
   validationLogs?: ValidationLog[];
+  userRole?: 'admin' | 'user';
 }
 
 interface ValidationResult {
@@ -62,7 +64,8 @@ export default function MXValidator({
   onForwardToCompose,
   theme = 'dark',
   apiUsage = [],
-  validationLogs = []
+  validationLogs = [],
+  userRole = 'admin'
 }: MXValidatorProps) {
   // Initial states from localStorage
   const initFromStorage = <T,>(key: string, defaultVal: T): T => {
@@ -94,14 +97,26 @@ export default function MXValidator({
   const [logsList, setLogsList] = useState<SendLog[]>([]);
   const [confirmSend, setConfirmSend] = useState(false);
   const [selectedEmails, setSelectedEmails] = useState<string[]>([]);
-  const [allowedProviders, setAllowedProviders] = useState<string[]>([
-    "MailboxLayer API",
-    "MailboxLayer API (Backup)",
-    "MailboxLayer API (Fallback)",
-    "EmailAwesome API",
-    "EmailAwesome API (Backup)",
-    "EmailAwesome API (Fallback)"
-  ]);
+  const [allowedProviders, setAllowedProviders] = useState<string[]>(() => {
+    const saved = initFromStorage('allowedProviders', null);
+    if (saved) {
+      if (userRole === 'user') {
+        return saved.filter((id: string) => ["MailboxLayer API", "EmailAwesome API"].includes(id));
+      }
+      return saved;
+    }
+    return userRole === 'admin' ? [
+      "MailboxLayer API",
+      "MailboxLayer API (Backup)",
+      "MailboxLayer API (Fallback)",
+      "EmailAwesome API",
+      "EmailAwesome API (Backup)",
+      "EmailAwesome API (Fallback)"
+    ] : [
+      "MailboxLayer API",
+      "EmailAwesome API"
+    ];
+  });
   const terminalEndRef = React.useRef<HTMLDivElement>(null);
   
   const [isPaused, setIsPaused] = useState(false);
@@ -223,6 +238,11 @@ export default function MXValidator({
 
   // Run backend validator
   const handleVerifyMX = async () => {
+    if (userRole === 'user' && apiKeyCounts.total === 0) {
+      addToast('Validation cannot be run: You have not configured your personal API keys yet. Please add your Mailboxlayer or EmailAwesome API key under Settings.', 'error');
+      return;
+    }
+
     const list = parseEmails(rawEmails);
     if (list.length === 0) {
       addToast('Please enter at least one valid-looking email address.', 'error');
@@ -646,6 +666,18 @@ export default function MXValidator({
               <button
                 type="button"
                 onClick={() => {
+                  localStorage.setItem('mxState_allowedProviders', JSON.stringify(allowedProviders));
+                  addToast('Priority Queue selection saved and synchronized successfully!', 'success');
+                }}
+                className="text-[10px] font-mono font-bold px-2.5 py-1.5 rounded border flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer bg-red-600 border-red-500 text-white hover:bg-red-700 hover:border-red-600 shadow-sm"
+                title="Save current provider priority queue selection to storage"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Save Selection
+              </button>
+              <button
+                type="button"
+                onClick={() => {
                   setLocalResetTimestamp(Date.now());
                   addToast('All monthly API usage counters have been simulated to reset to 0.', 'success');
                 }}
@@ -668,8 +700,8 @@ export default function MXValidator({
               </div>
             </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {[
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+            {(userRole === 'admin' ? [
               {
                 id: "MailboxLayer API",
                 name: "MailboxLayer (Primary)",
@@ -712,7 +744,22 @@ export default function MXValidator({
                 desc: "Last-mile local DNS failover",
                 icon: <ShieldCheck className="w-3.5 h-3.5" />
               }
-            ].map((item, index) => {
+            ] : [
+              {
+                id: "MailboxLayer API",
+                name: "MailboxLayer (Primary)",
+                tag: "PRIMARY",
+                desc: "Real-time DNS resolver check",
+                icon: <Activity className="w-3.5 h-3.5" />
+              },
+              {
+                id: "EmailAwesome API",
+                name: "EmailAwesome (Primary)",
+                tag: "PRIMARY",
+                desc: "Deep delivery verification API",
+                icon: <Sparkles className="w-3.5 h-3.5" />
+              }
+            ]).map((item, index) => {
               const isChecked = allowedProviders.includes(item.id);
               const usageCount = getProviderCounts(item.id);
               const limit = item.id.includes("MailboxLayer") ? 250 : 1000;
@@ -829,24 +876,37 @@ export default function MXValidator({
               );
             })}
           </div>
+
+          {userRole === 'user' && apiKeyCounts.total === 0 && (
+            <div className={`mt-4 p-3.5 rounded-xl border flex items-start gap-2.5 text-xs ${
+              theme === 'light' 
+                ? 'bg-amber-50/50 border-amber-200/60 text-amber-800' 
+                : 'bg-amber-500/5 border-amber-500/15 text-amber-300'
+            }`}>
+              <ShieldCheck className="w-4 h-4 mt-0.5 shrink-0 text-amber-500" />
+              <div>
+                <span className="font-semibold">User Mode API Alert:</span> You have not configured your personal API keys yet. Any validations will automatically default to standard local DNS/MX query resolving (free and unlimited). To use premium MailboxLayer or EmailAwesome validations, please input your own credentials in <span className="font-semibold text-amber-600 dark:text-amber-400">Settings</span>.
+              </div>
+            </div>
+          )}
         </div>
 
         </div>
 
         {/* API Usage Stats */}
-        <div className="p-5 rounded-2xl shadow-sm border flex flex-col lg:flex-row justify-between gap-4 lg:items-center bg-white border-slate-200 dark:bg-[#111111] dark:border-neutral-800">
+        <div className="p-5 rounded-2xl shadow-sm border flex flex-col xl:flex-row justify-between gap-4 xl:items-center bg-white border-slate-200 dark:bg-[#111111] dark:border-neutral-800">
           <div className="shrink-0">
             <h4 className="text-sm font-semibold mb-1 text-slate-800 dark:text-neutral-200">API Validation Usage</h4>
             <p className="text-xs text-slate-500 dark:text-neutral-500">Total checks performed by your providers</p>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full lg:w-auto">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 w-full xl:w-auto">
             <div className="flex items-center gap-2.5 p-2.5 rounded-xl border bg-slate-50 border-slate-100 dark:bg-neutral-900 dark:border-neutral-800/80">
               <div className="p-1.5 rounded-lg bg-amber-500/10 text-amber-500 shrink-0">
                 <Key className="w-4 h-4" />
               </div>
               <div className="flex flex-col min-w-0">
                 <span className="text-[9px] font-bold uppercase tracking-wide truncate text-slate-400 dark:text-neutral-500">Total APIs</span>
-                <span className="text-sm font-mono font-bold leading-tight text-slate-700 dark:text-neutral-300">{apiKeyCounts.total} <span className="text-[10px] font-normal text-neutral-500">keys</span></span>
+                <span className="text-sm font-mono font-bold leading-tight text-slate-700 dark:text-neutral-300 truncate">{apiKeyCounts.total} <span className="text-[10px] font-normal text-neutral-500">keys</span></span>
               </div>
             </div>
             <div className="flex items-center gap-2.5 p-2.5 rounded-xl border bg-slate-50 border-slate-100 dark:bg-neutral-900 dark:border-neutral-800/80">
@@ -855,7 +915,7 @@ export default function MXValidator({
               </div>
               <div className="flex flex-col min-w-0">
                 <span className="text-[9px] font-bold uppercase tracking-wide truncate text-slate-400 dark:text-neutral-500">Total API Usage</span>
-                <span className="text-sm font-mono font-bold leading-tight text-slate-700 dark:text-neutral-300">{mailboxLayerCount + emailAwesomeCount} <span className="text-[10px] font-normal text-neutral-500">used</span></span>
+                <span className="text-sm font-mono font-bold leading-tight text-slate-700 dark:text-neutral-300 truncate">{mailboxLayerCount + emailAwesomeCount} <span className="text-[10px] font-normal text-neutral-500">used</span></span>
               </div>
             </div>
             <div className="flex items-center gap-2.5 p-2.5 rounded-xl border bg-slate-50 border-slate-100 dark:bg-neutral-900 dark:border-neutral-800/80">
@@ -863,8 +923,11 @@ export default function MXValidator({
                 <Activity className="w-4 h-4" />
               </div>
               <div className="flex flex-col min-w-0">
-                <span className="text-[9px] font-bold uppercase tracking-wide flex justify-between gap-1 text-slate-400 dark:text-neutral-500">MailboxLayer <span className="font-normal text-[8px] opacity-80">({apiKeyCounts.mailboxLayer}k)</span></span>
-                <span className="text-sm font-mono font-bold leading-tight text-slate-700 dark:text-neutral-300">{mailboxLayerCount} <span className="text-[10px] font-normal text-neutral-500">used</span></span>
+                <span className="text-[9px] font-bold uppercase tracking-wide flex flex-wrap items-center justify-between gap-x-1 text-slate-400 dark:text-neutral-500">
+                  <span className="truncate">MailboxLayer</span>
+                  <span className="font-normal text-[8px] opacity-80 shrink-0">({apiKeyCounts.mailboxLayer}k)</span>
+                </span>
+                <span className="text-sm font-mono font-bold leading-tight text-slate-700 dark:text-neutral-300 truncate">{mailboxLayerCount} <span className="text-[10px] font-normal text-neutral-500">used</span></span>
               </div>
             </div>
             <div className="flex items-center gap-2.5 p-2.5 rounded-xl border bg-slate-50 border-slate-100 dark:bg-neutral-900 dark:border-neutral-800/80">
@@ -872,8 +935,11 @@ export default function MXValidator({
                 <Sparkles className="w-4 h-4" />
               </div>
               <div className="flex flex-col min-w-0">
-                <span className="text-[9px] font-bold uppercase tracking-wide flex justify-between gap-1 text-slate-400 dark:text-neutral-500">EmailAwesome <span className="font-normal text-[8px] opacity-80">({apiKeyCounts.emailAwesome}k)</span></span>
-                <span className="text-sm font-mono font-bold leading-tight text-slate-700 dark:text-neutral-300">{emailAwesomeCount} <span className="text-[10px] font-normal text-neutral-500">used</span></span>
+                <span className="text-[9px] font-bold uppercase tracking-wide flex flex-wrap items-center justify-between gap-x-1 text-slate-400 dark:text-neutral-500">
+                  <span className="truncate">EmailAwesome</span>
+                  <span className="font-normal text-[8px] opacity-80 shrink-0">({apiKeyCounts.emailAwesome}k)</span>
+                </span>
+                <span className="text-sm font-mono font-bold leading-tight text-slate-700 dark:text-neutral-300 truncate">{emailAwesomeCount} <span className="text-[10px] font-normal text-neutral-500">used</span></span>
               </div>
             </div>
           </div>

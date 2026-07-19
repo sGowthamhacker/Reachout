@@ -421,6 +421,7 @@ export default function SettingsControl({
             const emailAwesomeStats = getProviderCounts("EmailAwesome API");
             const emailAwesomeBackupStats = getProviderCounts("EmailAwesome API (Backup)");
             const emailAwesomeFallbackStats = getProviderCounts("EmailAwesome API (Fallback)");
+            const localDnsStats = getProviderCounts("Local DNS Resolver");
 
             const dailyLimitNum = userRole === 'user' ? 25 : (parseInt(dailyLimitInput) || 300);
             
@@ -662,193 +663,243 @@ export default function SettingsControl({
                       Individual API Usage & Count Breakdown
                     </h4>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* MailboxLayer */}
-                      <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
-                        theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
-                      }`}>
-                        <div>
-                          <p className="text-xs font-bold text-neutral-500">MailboxLayer API</p>
-                          <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Primary syntax & format checks</p>
-                        </div>
-                        <div className="text-right font-mono">
-                          <span className="text-sm font-bold block">{mailboxLayerStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
-                          <span className="text-[10px] text-emerald-500">{mailboxLayerStats.periodCount} in period</span>
-                        </div>
-                      </div>
+                      {userRole === 'user' ? (
+                        <>
+                          {/* MailboxLayer (Personal) */}
+                          <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
+                            theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
+                          }`}>
+                            <div>
+                              <p className="text-xs font-bold text-neutral-500 font-sans">Personal Mailboxlayer API</p>
+                              <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>User format & syntax scans</p>
+                            </div>
+                            <div className="text-right font-mono">
+                              <span className="text-sm font-bold block">{mailboxLayerStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
+                              <span className="text-[10px] text-emerald-500">{mailboxLayerStats.periodCount} in period</span>
+                            </div>
+                          </div>
 
-                      {/* MailboxLayer API (Backup) */}
-                      <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
-                        theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
-                      }`}>
-                        <div>
-                          <p className="text-xs font-bold text-neutral-500">MailboxLayer API (Backup)</p>
-                          <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Rotated syntax credential</p>
-                        </div>
-                        <div className="text-right font-mono">
-                          <span className="text-sm font-bold block">{mailboxLayerBackupStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
-                          <span className="text-[10px] text-emerald-500">{mailboxLayerBackupStats.periodCount} in period</span>
-                        </div>
-                      </div>
+                          {/* EmailAwesome (Personal) */}
+                          <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
+                            theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
+                          }`}>
+                            <div>
+                              <p className="text-xs font-bold text-neutral-500 font-sans">Personal EmailAwesome API</p>
+                              <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>User deep SMTP checks</p>
+                            </div>
+                            <div className="text-right font-mono">
+                              <span className="text-sm font-bold block">{emailAwesomeStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
+                              <span className="text-[10px] text-emerald-500">{emailAwesomeStats.periodCount} in period</span>
+                            </div>
+                          </div>
 
-                      {/* MailboxLayer API (Fallback) */}
-                      <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
-                        theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
-                      }`}>
-                        <div>
-                          <p className="text-xs font-bold text-neutral-500">MailboxLayer API (Fallback)</p>
-                          <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Fallback syntax check</p>
-                        </div>
-                        <div className="text-right font-mono">
-                          <span className="text-sm font-bold block">{mailboxLayerFallbackStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
-                          <span className="text-[10px] text-emerald-500">{mailboxLayerFallbackStats.periodCount} in period</span>
-                        </div>
-                      </div>
+                          {/* Local DNS/MX Resolver (Free Fallback) */}
+                          <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
+                            theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
+                          }`}>
+                            <div>
+                              <p className="text-xs font-bold text-neutral-500 font-sans">Local DNS/MX Resolver</p>
+                              <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Free fallback verification checks</p>
+                            </div>
+                            <div className="text-right font-mono">
+                              <span className="text-sm font-bold block">{localDnsStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
+                              <span className="text-[10px] text-emerald-500">{localDnsStats.periodCount} in period</span>
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          {/* MailboxLayer */}
+                          <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
+                            theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
+                          }`}>
+                            <div>
+                              <p className="text-xs font-bold text-neutral-500">MailboxLayer API</p>
+                              <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Primary syntax & format checks</p>
+                            </div>
+                            <div className="text-right font-mono">
+                              <span className="text-sm font-bold block">{mailboxLayerStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
+                              <span className="text-[10px] text-emerald-500">{mailboxLayerStats.periodCount} in period</span>
+                            </div>
+                          </div>
 
-                      {/* EmailAwesome API */}
-                      <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
-                        theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
-                      }`}>
-                        <div>
-                          <p className="text-xs font-bold text-neutral-500">EmailAwesome API (Primary)</p>
-                          <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Deep SMTP validation key</p>
-                        </div>
-                        <div className="text-right font-mono">
-                          <span className="text-sm font-bold block">{emailAwesomeStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
-                          <span className="text-[10px] text-emerald-500">{emailAwesomeStats.periodCount} in period</span>
-                        </div>
-                      </div>
+                          {/* MailboxLayer API (Backup) */}
+                          <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
+                            theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
+                          }`}>
+                            <div>
+                              <p className="text-xs font-bold text-neutral-500">MailboxLayer API (Backup)</p>
+                              <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Rotated syntax credential</p>
+                            </div>
+                            <div className="text-right font-mono">
+                              <span className="text-sm font-bold block">{mailboxLayerBackupStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
+                              <span className="text-[10px] text-emerald-500">{mailboxLayerBackupStats.periodCount} in period</span>
+                            </div>
+                          </div>
 
-                      {/* EmailAwesome Backup API */}
-                      <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
-                        theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
-                      }`}>
-                        <div>
-                          <p className="text-xs font-bold text-neutral-500">EmailAwesome API (Backup)</p>
-                          <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Rotated credential fallback</p>
-                        </div>
-                        <div className="text-right font-mono">
-                          <span className="text-sm font-bold block">{emailAwesomeBackupStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
-                          <span className="text-[10px] text-emerald-500">{emailAwesomeBackupStats.periodCount} in period</span>
-                        </div>
-                      </div>
+                          {/* MailboxLayer API (Fallback) */}
+                          <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
+                            theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
+                          }`}>
+                            <div>
+                              <p className="text-xs font-bold text-neutral-500">MailboxLayer API (Fallback)</p>
+                              <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Fallback syntax check</p>
+                            </div>
+                            <div className="text-right font-mono">
+                              <span className="text-sm font-bold block">{mailboxLayerFallbackStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
+                              <span className="text-[10px] text-emerald-500">{mailboxLayerFallbackStats.periodCount} in period</span>
+                            </div>
+                          </div>
 
-                      {/* EmailAwesome Fallback API */}
-                      <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
-                        theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
-                      }`}>
-                        <div>
-                          <p className="text-xs font-bold text-neutral-500">EmailAwesome API (Fallback)</p>
-                          <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>DNS lookup & regex fallback</p>
-                        </div>
-                        <div className="text-right font-mono">
-                          <span className="text-sm font-bold block">{emailAwesomeFallbackStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
-                          <span className="text-[10px] text-emerald-500">{emailAwesomeFallbackStats.periodCount} in period</span>
-                        </div>
-                      </div>
+                          {/* EmailAwesome API */}
+                          <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
+                            theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
+                          }`}>
+                            <div>
+                              <p className="text-xs font-bold text-neutral-500">EmailAwesome API (Primary)</p>
+                              <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Deep SMTP validation key</p>
+                            </div>
+                            <div className="text-right font-mono">
+                              <span className="text-sm font-bold block">{emailAwesomeStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
+                              <span className="text-[10px] text-emerald-500">{emailAwesomeStats.periodCount} in period</span>
+                            </div>
+                          </div>
+
+                          {/* EmailAwesome Backup API */}
+                          <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
+                            theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
+                          }`}>
+                            <div>
+                              <p className="text-xs font-bold text-neutral-500">EmailAwesome API (Backup)</p>
+                              <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>Rotated credential fallback</p>
+                            </div>
+                            <div className="text-right font-mono">
+                              <span className="text-sm font-bold block">{emailAwesomeBackupStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
+                              <span className="text-[10px] text-emerald-500">{emailAwesomeBackupStats.periodCount} in period</span>
+                            </div>
+                          </div>
+
+                          {/* EmailAwesome Fallback API */}
+                          <div className={`p-3.5 rounded-xl border flex justify-between items-center ${
+                            theme === 'light' ? 'bg-slate-50/30 border-slate-100' : 'bg-neutral-950/20 border-neutral-800/60'
+                          }`}>
+                            <div>
+                              <p className="text-xs font-bold text-neutral-500">EmailAwesome API (Fallback)</p>
+                              <p className={`text-[10px] ${theme === 'light' ? 'text-slate-400' : 'text-neutral-500'}`}>DNS lookup & regex fallback</p>
+                            </div>
+                            <div className="text-right font-mono">
+                              <span className="text-sm font-bold block">{emailAwesomeFallbackStats.allTime} <span className="text-[10px] font-normal text-neutral-500">total</span></span>
+                              <span className="text-[10px] text-emerald-500">{emailAwesomeFallbackStats.periodCount} in period</span>
+                            </div>
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
 
                 {/* Maintenance & Logs Clean-Up Panel */}
-                <div className={`p-4 sm:p-6 rounded-2xl border ${theme === 'light' ? 'bg-white border-slate-200' : 'bg-neutral-900 border-neutral-800'}`}>
-                  <div className="flex items-center gap-3 mb-6">
-                    <div className="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center border border-amber-500/20">
-                      <Layers className="w-5 h-5 text-amber-500" />
+                {userRole === 'admin' && (
+                  <div className={`p-4 sm:p-6 rounded-2xl border ${theme === 'light' ? 'bg-white border-slate-200' : 'bg-neutral-900 border-neutral-800'}`}>
+                    <div className="flex items-center gap-3 mb-6">
+                      <div className="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center border border-amber-500/20">
+                        <Layers className="w-5 h-5 text-amber-500" />
+                      </div>
+                      <div>
+                        <h3 className="text-base font-bold">System Maintenance & Cleanup</h3>
+                        <p className={`text-xs mt-0.5 ${theme === 'light' ? 'text-slate-500' : 'text-neutral-500'}`}>
+                          Manage and purge log tables. Helps clean up and free memory to optimize layout queries.
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <h3 className="text-base font-bold">System Maintenance & Cleanup</h3>
-                      <p className={`text-xs mt-0.5 ${theme === 'light' ? 'text-slate-500' : 'text-neutral-500'}`}>
-                        Manage and purge log tables. Helps clean up and free memory to optimize layout queries.
-                      </p>
+
+                    <div className="space-y-4">
+                      {/* Clear Send Logs */}
+                      <div className={`p-4 rounded-xl border flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 ${
+                        theme === 'light' ? 'bg-slate-50/50 border-slate-150' : 'bg-neutral-950 border-neutral-800'
+                      }`}>
+                        <div>
+                          <h4 className="text-xs font-bold font-sans">Clear Send History Log</h4>
+                          <p className={`text-[11px] mt-0.5 ${theme === 'light' ? 'text-slate-500' : 'text-neutral-400'}`}>
+                            Purges outbound pipeline queue history logs entirely from the database dashboard.
+                          </p>
+                        </div>
+                        <button
+                          onClick={async () => {
+                            if (confirm('Are you sure you want to clear outbound send logs? This action is irreversible.')) {
+                              if (onClearValidationSendLogs) {
+                                await onClearValidationSendLogs();
+                              } else {
+                                addToast('Cleared send logs.', 'success');
+                              }
+                            }
+                          }}
+                          className={`text-xs font-semibold px-4 py-2 border rounded-lg hover:bg-red-500/10 hover:border-red-500/20 text-red-500 transition-colors shrink-0 ${
+                            theme === 'light' ? 'border-red-100 bg-white' : 'border-red-500/10 bg-neutral-900/50'
+                          }`}
+                        >
+                          Clear Send Logs
+                        </button>
+                      </div>
+
+                      {/* Clear Valid Validation Logs */}
+                      <div className={`p-4 rounded-xl border flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 ${
+                        theme === 'light' ? 'bg-slate-50/50 border-slate-150' : 'bg-neutral-950 border-neutral-800'
+                      }`}>
+                        <div>
+                          <h4 className="text-xs font-bold font-sans">Prune Active MX Validations</h4>
+                          <p className={`text-[11px] mt-0.5 ${theme === 'light' ? 'text-slate-500' : 'text-neutral-400'}`}>
+                            Removes active verified logs to keep the list lightweight while preserving failed ones.
+                          </p>
+                        </div>
+                        <button
+                          onClick={async () => {
+                            if (confirm('Clear only active validation logs?')) {
+                              if (onClearValidationLogsFiltered) {
+                                await onClearValidationLogsFiltered(true);
+                              } else {
+                                addToast('Pruned active validation logs.', 'success');
+                              }
+                            }
+                          }}
+                          className={`text-xs font-semibold px-4 py-2 border rounded-lg hover:bg-neutral-500/10 hover:border-neutral-500/20 text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 transition-colors shrink-0 ${
+                            theme === 'light' ? 'border-slate-200 bg-white' : 'border-neutral-800 bg-neutral-900/50'
+                          }`}
+                        >
+                          Prune Valid Logs
+                        </button>
+                      </div>
+
+                      {/* Clear Failed Validation Logs */}
+                      <div className={`p-4 rounded-xl border flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 ${
+                        theme === 'light' ? 'bg-slate-50/50 border-slate-150' : 'bg-neutral-950 border-neutral-800'
+                      }`}>
+                        <div>
+                          <h4 className="text-xs font-bold font-sans">Clear Rejected Validation Logs</h4>
+                          <p className={`text-[11px] mt-0.5 ${theme === 'light' ? 'text-slate-500' : 'text-neutral-400'}`}>
+                            Deletes syntax errors and unreachable validation checks records completely.
+                          </p>
+                        </div>
+                        <button
+                          onClick={async () => {
+                            if (confirm('Clear only invalid/failed validation logs?')) {
+                              if (onClearValidationLogsFiltered) {
+                                await onClearValidationLogsFiltered(false);
+                              } else {
+                                addToast('Cleared failed validation logs.', 'success');
+                              }
+                            }
+                          }}
+                          className={`text-xs font-semibold px-4 py-2 border rounded-lg hover:bg-neutral-500/10 hover:border-neutral-500/20 text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 transition-colors shrink-0 ${
+                            theme === 'light' ? 'border-slate-200 bg-white' : 'border-neutral-800 bg-neutral-900/50'
+                          }`}
+                        >
+                          Clear Failed Logs
+                        </button>
+                      </div>
                     </div>
                   </div>
-
-                  <div className="space-y-4">
-                    {/* Clear Send Logs */}
-                    <div className={`p-4 rounded-xl border flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 ${
-                      theme === 'light' ? 'bg-slate-50/50 border-slate-150' : 'bg-neutral-950 border-neutral-800'
-                    }`}>
-                      <div>
-                        <h4 className="text-xs font-bold font-sans">Clear Send History Log</h4>
-                        <p className={`text-[11px] mt-0.5 ${theme === 'light' ? 'text-slate-500' : 'text-neutral-400'}`}>
-                          Purges outbound pipeline queue history logs entirely from the database dashboard.
-                        </p>
-                      </div>
-                      <button
-                        onClick={async () => {
-                          if (confirm('Are you sure you want to clear outbound send logs? This action is irreversible.')) {
-                            if (onClearValidationSendLogs) {
-                              await onClearValidationSendLogs();
-                            } else {
-                              addToast('Cleared send logs.', 'success');
-                            }
-                          }
-                        }}
-                        className={`text-xs font-semibold px-4 py-2 border rounded-lg hover:bg-red-500/10 hover:border-red-500/20 text-red-500 transition-colors shrink-0 ${
-                          theme === 'light' ? 'border-red-100 bg-white' : 'border-red-500/10 bg-neutral-900/50'
-                        }`}
-                      >
-                        Clear Send Logs
-                      </button>
-                    </div>
-
-                    {/* Clear Valid Validation Logs */}
-                    <div className={`p-4 rounded-xl border flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 ${
-                      theme === 'light' ? 'bg-slate-50/50 border-slate-150' : 'bg-neutral-950 border-neutral-800'
-                    }`}>
-                      <div>
-                        <h4 className="text-xs font-bold font-sans">Prune Active MX Validations</h4>
-                        <p className={`text-[11px] mt-0.5 ${theme === 'light' ? 'text-slate-500' : 'text-neutral-400'}`}>
-                          Removes active verified logs to keep the list lightweight while preserving failed ones.
-                        </p>
-                      </div>
-                      <button
-                        onClick={async () => {
-                          if (confirm('Clear only active validation logs?')) {
-                            if (onClearValidationLogsFiltered) {
-                              await onClearValidationLogsFiltered(true);
-                            } else {
-                              addToast('Pruned active validation logs.', 'success');
-                            }
-                          }
-                        }}
-                        className={`text-xs font-semibold px-4 py-2 border rounded-lg hover:bg-neutral-500/10 hover:border-neutral-500/20 text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 transition-colors shrink-0 ${
-                          theme === 'light' ? 'border-slate-200 bg-white' : 'border-neutral-800 bg-neutral-900/50'
-                        }`}
-                      >
-                        Prune Valid Logs
-                      </button>
-                    </div>
-
-                    {/* Clear Failed Validation Logs */}
-                    <div className={`p-4 rounded-xl border flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 ${
-                      theme === 'light' ? 'bg-slate-50/50 border-slate-150' : 'bg-neutral-950 border-neutral-800'
-                    }`}>
-                      <div>
-                        <h4 className="text-xs font-bold font-sans">Clear Rejected Validation Logs</h4>
-                        <p className={`text-[11px] mt-0.5 ${theme === 'light' ? 'text-slate-500' : 'text-neutral-400'}`}>
-                          Deletes syntax errors and unreachable validation checks records completely.
-                        </p>
-                      </div>
-                      <button
-                        onClick={async () => {
-                          if (confirm('Clear only invalid/failed validation logs?')) {
-                            if (onClearValidationLogsFiltered) {
-                              await onClearValidationLogsFiltered(false);
-                            } else {
-                              addToast('Cleared failed validation logs.', 'success');
-                            }
-                          }
-                        }}
-                        className={`text-xs font-semibold px-4 py-2 border rounded-lg hover:bg-neutral-500/10 hover:border-neutral-500/20 text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 transition-colors shrink-0 ${
-                          theme === 'light' ? 'border-slate-200 bg-white' : 'border-neutral-800 bg-neutral-900/50'
-                        }`}
-                      >
-                        Clear Failed Logs
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                )}
               </div>
             );
           })()}

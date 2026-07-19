@@ -56,7 +56,8 @@ CREATE TABLE IF NOT EXISTS public.logs (
     "campaignName" TEXT,
     status TEXT DEFAULT 'pending',
     timestamp TIMESTAMPTZ DEFAULT NOW(),
-    error TEXT
+    error TEXT,
+    sender TEXT
 );
 
 -- 5. SETUP AUTH_TOKENS TABLE

@@ -37,8 +37,8 @@ export default function Sidebar({ activeTab, setActiveTab, theme, toggleTheme, o
   const allMenuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'compose', label: 'Compose', icon: PenTool },
-    { id: 'campaigns', label: 'Campaigns', icon: Send },
     { id: 'mx-valid', label: 'MX Validator', icon: ShieldCheck },
+    { id: 'campaigns', label: 'Campaigns', icon: Send },
     { id: 'templates', label: 'Templates', icon: FileCode },
     { id: 'messages', label: 'Messages', icon: MessageSquare, premium: true },
     { id: 'setup-guide', label: 'Setup Guide', icon: BookOpen },

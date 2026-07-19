@@ -546,33 +546,37 @@ app.post("/api/validate-mx", requireAuth, async (req, res) => {
   }
 });
 
-app.get("/api/api-key-counts", async (req, res) => {
+app.get("/api/api-key-counts", requireAuth, async (req, res) => {
   try {
-  const globalMb1 = process.env.MAILBOXLAYER_API_KEY ? 1 : 0;
-  const globalMb2 = process.env.MAILBOXLAYER_BACKUP_API_KEY ? 1 : 0;
-  const globalMb3 = process.env.MAILBOXLAYER_FALLBACK_API_KEY ? 1 : 0;
-  const globalEa1 = process.env.EMAIL_AWESOME_API_KEY ? 1 : 0;
-  const globalEa2 = process.env.EMAIL_AWESOME_BACKUP_API_KEY ? 1 : 0;
-  const globalEa3 = process.env.EMAIL_AWESOME_FALLBACK_API_KEY ? 1 : 0;
-  
-  let userMb = 0;
-  let userEa = 0;
-  
-  // Check if user has their own keys
-  const currentUserEmail = res.locals.email;
-  const { data: userKeys } = await supabase
-    .from("user_api_keys")
-    .select("mailboxlayer_key, emailawesome_key")
-    .eq("email", currentUserEmail)
-    .maybeSingle();
+    const isUser = res.locals.role === "user";
     
-  if (userKeys) {
-    if (userKeys.mailboxlayer_key) userMb = 1;
-    if (userKeys.emailawesome_key) userEa = 1;
-  }
-  
-  const mbCount = globalMb1 + globalMb2 + globalMb3 + userMb;
-  const eaCount = globalEa1 + globalEa2 + globalEa3 + userEa;
+    const globalMb1 = (!isUser && process.env.MAILBOXLAYER_API_KEY) ? 1 : 0;
+    const globalMb2 = (!isUser && process.env.MAILBOXLAYER_BACKUP_API_KEY) ? 1 : 0;
+    const globalMb3 = (!isUser && process.env.MAILBOXLAYER_FALLBACK_API_KEY) ? 1 : 0;
+    const globalEa1 = (!isUser && process.env.EMAIL_AWESOME_API_KEY) ? 1 : 0;
+    const globalEa2 = (!isUser && process.env.EMAIL_AWESOME_BACKUP_API_KEY) ? 1 : 0;
+    const globalEa3 = (!isUser && process.env.EMAIL_AWESOME_FALLBACK_API_KEY) ? 1 : 0;
+    
+    let userMb = 0;
+    let userEa = 0;
+    
+    // Check if user has their own keys
+    const currentUserEmail = res.locals.email;
+    if (currentUserEmail) {
+      const { data: userKeys } = await supabase
+        .from("user_api_keys")
+        .select("mailboxlayer_key, emailawesome_key")
+        .eq("email", currentUserEmail)
+        .maybeSingle();
+        
+      if (userKeys) {
+        if (userKeys.mailboxlayer_key) userMb = 1;
+        if (userKeys.emailawesome_key) userEa = 1;
+      }
+    }
+    
+    const mbCount = globalMb1 + globalMb2 + globalMb3 + userMb;
+    const eaCount = globalEa1 + globalEa2 + globalEa3 + userEa;
     
     res.json({
       mailboxLayer: mbCount,
@@ -615,13 +619,22 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
     return key.trim().replace(/^["']|["']$/g, "");
   };
 
-  // Fall back to system admin environment keys if the user hasn't set their own
-  const mbApiKey1 = cleanKey(userMbApiKey || process.env.MAILBOXLAYER_API_KEY);
-  const mbApiKey2 = cleanKey(userMbApiKey ? "" : process.env.MAILBOXLAYER_BACKUP_API_KEY);
-  const mbApiKey3 = cleanKey(userMbApiKey ? "" : process.env.MAILBOXLAYER_FALLBACK_API_KEY);
-  const eaApiKey1 = cleanKey(userEaApiKey || process.env.EMAIL_AWESOME_API_KEY);
-  const eaApiKey2 = cleanKey(userEaApiKey ? "" : process.env.EMAIL_AWESOME_BACKUP_API_KEY);
-  const eaApiKey3 = cleanKey(userEaApiKey ? "" : process.env.EMAIL_AWESOME_FALLBACK_API_KEY);
+  const isUser = res.locals.role === "user";
+
+  if (isUser && !userMbApiKey && !userEaApiKey) {
+    return res.status(400).json({
+      status: "error",
+      error: "Validation cannot be run: You have not configured your personal API keys yet. Please add your Mailboxlayer or EmailAwesome API key under Settings."
+    });
+  }
+
+  // Fall back to system admin environment keys ONLY if the role is admin and they haven't set their own keys
+  const mbApiKey1 = cleanKey(userMbApiKey || (isUser ? "" : process.env.MAILBOXLAYER_API_KEY));
+  const mbApiKey2 = cleanKey((userMbApiKey || isUser) ? "" : process.env.MAILBOXLAYER_BACKUP_API_KEY);
+  const mbApiKey3 = cleanKey((userMbApiKey || isUser) ? "" : process.env.MAILBOXLAYER_FALLBACK_API_KEY);
+  const eaApiKey1 = cleanKey(userEaApiKey || (isUser ? "" : process.env.EMAIL_AWESOME_API_KEY));
+  const eaApiKey2 = cleanKey((userEaApiKey || isUser) ? "" : process.env.EMAIL_AWESOME_BACKUP_API_KEY);
+  const eaApiKey3 = cleanKey((userEaApiKey || isUser) ? "" : process.env.EMAIL_AWESOME_FALLBACK_API_KEY);
 
   const validateWithMailboxLayer = async (email: string, apiKeyToUse: string) => {
     if (!apiKeyToUse) throw new Error("Mailboxlayer API key not configured");
@@ -854,9 +867,12 @@ app.post("/api/validate-email-pro", requireAuth, async (req, res) => {
       const isFallbackAllowed = !allowedProviders || allowedProviders.length > 0;
       
       if (isFallbackAllowed && parts.length === 2 && /^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(parts[1])) {
-        let fallbackProviderName = "EmailAwesome API (Fallback)";
-        if (allowedProviders && allowedProviders.some(p => p.includes("MailboxLayer"))) {
-          fallbackProviderName = "MailboxLayer API (Fallback)";
+        let fallbackProviderName = "Local DNS Resolver";
+        if (!isUser) {
+          fallbackProviderName = "EmailAwesome API (Fallback)";
+          if (allowedProviders && allowedProviders.some(p => p.includes("MailboxLayer"))) {
+            fallbackProviderName = "MailboxLayer API (Fallback)";
+          }
         }
         try {
           const addresses = await resolveMxAsync(parts[1].trim());

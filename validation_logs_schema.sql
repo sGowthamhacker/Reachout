@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS public.validation_logs (
     timestamp TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
     "mxRecords" JSONB,
     error TEXT,
-    details TEXT
+    details TEXT,
+    user_email TEXT
 );
 
 -- Enable RLS and create policies
