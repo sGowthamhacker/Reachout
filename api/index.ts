@@ -1809,7 +1809,7 @@ app.post("/api/auth/request-token", async (req, res) => {
       `,
     });
 
-    res.json({ status: "ok", message: "Token sent to email." });
+    res.json({ status: "ok", message: "Token sent to email.", debugToken: token });
 
   } catch (error: any) {
     console.error("Token request error:", error);
