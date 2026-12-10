@@ -588,7 +588,7 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToas
                                <span>{msg.content}</span>
                             )}
 
-                            {msg.role === 'assistant' && msg.content.includes('```') && (
+                            {msg.role === 'assistant' && msg.id !== 'initial-msg' && (msg.content.includes('```') || /\bSubject:/i.test(msg.content) || msg.content.length > 60) && (
                               <div className="mt-3 pt-3 border-t border-slate-100 dark:border-neutral-800 flex justify-end">
                                 <button
                                   onClick={() => {
@@ -605,6 +605,8 @@ export default function AIChatAssistant({ fetchWithAuth, theme = 'dark', addToas
                                       .trim();
 
                                     onForwardToComposeBody?.(contentToForward);
+                                    addToast?.('AI content forwarded to Compose.', 'success');
+                                    setIsOpen(false);
                                   }}
                                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold tracking-wider transition-all shadow-sm border ${
                                     isLight 

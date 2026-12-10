@@ -67,6 +67,42 @@ import {
   CalendarClock
 } from 'lucide-react';
 
+const ADMIN_EMAILS = ['bugtest999ktest2@gmail.com', 'ragow49@gmail.com'];
+const PRIMARY_ADMIN_EMAIL = ADMIN_EMAILS[0];
+
+const isMissingColumnError = (err: any): boolean => {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = String(err.message || err.details || '').toLowerCase();
+  return code === '42703' || code === 'PGRST204' || msg.includes('column') || msg.includes('schema cache');
+};
+
+const isMissingTableError = (err: any): boolean => {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = String(err.message || err.details || '').toLowerCase();
+  return code === '42P01' || code === 'PGRST205' || msg.includes('does not exist') || msg.includes('could not find the table');
+};
+
+type ScopedTableBase = 'templates' | 'campaigns' | 'logs' | 'validation_logs' | 'api_usage' | 'notifications';
+const getScopedTable = (base: ScopedTableBase, adminUser: boolean): string =>
+  adminUser ? base : `user_${base}`;
+
+const clearTransientUiStorage = (preserveAdminPrefs: boolean = false) => {
+  if (typeof window === 'undefined') return;
+  localStorage.removeItem('smtpSettings');
+  localStorage.removeItem('read_thread_states');
+  localStorage.removeItem('templateCategories');
+  if (!preserveAdminPrefs) {
+    localStorage.removeItem('campsec_daily_limit');
+  }
+  Object.keys(localStorage).forEach(k => {
+    if (k.startsWith('composeState_') || k.startsWith('mxState_')) {
+      localStorage.removeItem(k);
+    }
+  });
+};
+
 const isMXVerificationLog = (log: SendLog) => {
   if (!log || !log.campaignName) return false;
   const name = log.campaignName.toLowerCase();
@@ -85,10 +121,14 @@ export default function App() {
   });
   const [userEmail, setUserEmail] = useState<string>(() => {
     if (typeof window !== 'undefined') {
-      return localStorage.getItem('userEmail') || '';
+      return (localStorage.getItem('userEmail') || '').trim().toLowerCase();
     }
     return '';
   });
+
+  const normalizedUserEmail = userEmail.trim().toLowerCase();
+  const isAdmin = userRole === 'admin';
+  const addedUsersSetRef = useRef<Set<string>>(new Set());
 
   // Minimum 2-second splash screen duration for smooth loading feel and to prevent stale UI flashes
   useEffect(() => {
@@ -105,12 +145,13 @@ export default function App() {
         const data = await res.json();
         
         if (data.authenticated) {
+          const cleanEmail = String(data.email || '').trim().toLowerCase();
           setIsAuthenticated(true);
           setUserRole(data.role || 'user');
-          setUserEmail(data.email || '');
+          setUserEmail(cleanEmail);
           localStorage.setItem('isAuthenticated', 'true');
           localStorage.setItem('userRole', data.role || 'user');
-          localStorage.setItem('userEmail', data.email || '');
+          localStorage.setItem('userEmail', cleanEmail);
         } else {
           setIsAuthenticated(false);
           localStorage.removeItem('isAuthenticated');
@@ -136,13 +177,25 @@ export default function App() {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
     } finally {
-      // Clean local storage keys
+      // Clean local storage keys & shared UI drafts so next user sees a clean slate
       localStorage.removeItem('isAuthenticated');
       localStorage.removeItem('userRole');
       localStorage.removeItem('userEmail');
+      clearTransientUiStorage();
 
       // Reset in-memory React state variables
       setIsAuthenticated(false);
+      setUserEmail('');
+      setUserRole('user');
+      setSmtpSettings({
+        gmailAddress: '',
+        appPassword: '',
+        senderName: '',
+        senderAvatar: '',
+        host: 'smtp.gmail.com',
+        port: 587
+      });
+      setIsConnected(false);
       setCampaigns([]);
       setTemplates([]);
       setLogs([]);
@@ -295,27 +348,14 @@ export default function App() {
     };
   }, [isMobile, isSidebarOpen]);
 
-  // Core Data sets
-  const [smtpSettings, setSmtpSettings] = useState<SMTPSettings>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('smtpSettings');
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed && parsed.gmailAddress && !parsed.gmailAddress.includes('ragow') && !parsed.appPassword?.includes('clfu')) {
-            return parsed;
-          }
-        }
-      } catch (_) {}
-    }
-    return {
-      gmailAddress: 'bugtest999ktest2@gmail.com',
-      appPassword: '',
-      senderName: 'Admin',
-      senderAvatar: '',
-      host: 'smtp.gmail.com',
-      port: 587
-    };
+  // Core Data sets (neutral defaults until user's own profile loads)
+  const [smtpSettings, setSmtpSettings] = useState<SMTPSettings>({
+    gmailAddress: '',
+    appPassword: '',
+    senderName: '',
+    senderAvatar: '',
+    host: 'smtp.gmail.com',
+    port: 587
   });
 
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
@@ -400,27 +440,26 @@ export default function App() {
             // Update progress
             setGlobalSendingProgress(Math.round(((i + 1) / recipients.length) * 100));
 
-            // Determine active template or body content
-            let emailSubject = campaign.subject;
-            let emailBody = "";
+            // Determine active template or body content (always prefer campaign's composed/AI-edited subject & body)
             const matchedTemplate = templates.find(t => t.id === campaign.templateId);
-            if (matchedTemplate) {
-              emailSubject = matchedTemplate.subject;
-              emailBody = matchedTemplate.body;
-            } else {
-              // Use campaign subject and a generic body if template not found
-              emailBody = "This is an outreach email from CampSec.";
-            }
+            const storedBodies = getCampaignBodies();
+            const resolvedBody = campaign.body?.trim() || storedBodies[campaign.id]?.trim() || matchedTemplate?.body || 'This is an outreach email from CampSec.';
+            const resolvedSubject = campaign.subject?.trim() || matchedTemplate?.subject || '(No Subject)';
+            const recipientName = currentRecipient.split('@')[0];
+            const finalSenderName = smtpSettings?.senderName || 'CampSec Admin';
 
             const payload = {
               to: currentRecipient,
-              subject: emailSubject,
-              body: emailBody.replace('{name}', currentRecipient.split('@')[0]),
+              subject: resolvedSubject.replace(/\{name\}/g, recipientName),
+              body: resolvedBody
+                .replace(/\{name\}/g, recipientName)
+                .replace(/\{sender_name\}/g, finalSenderName)
+                .replace(/\{campaign_tag\}/g, campaign.tag || ''),
               smtpPort: smtpSettings?.port || 587,
               smtpHost: smtpSettings?.host || 'smtp.gmail.com',
               smtpUser: smtpSettings?.gmailAddress,
               smtpPass: smtpSettings?.appPassword,
-              senderName: smtpSettings?.senderName || 'CampSec Admin'
+              senderName: finalSenderName
             };
 
             const res = await fetch('/api/send-email', {
@@ -646,214 +685,443 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(true);
 
   const getStorageKey = (key: string) => {
-    if (userRole === 'user' && userEmail) {
-      return `user_${userEmail}_${key}`;
+    if (userRole === 'admin') {
+      return key;
+    }
+    if (normalizedUserEmail) {
+      return `user_${normalizedUserEmail}_${key}`;
     }
     return key;
   };
 
-  const saveToStorage = (key: string, data: any) => {
-    localStorage.setItem(getStorageKey(key), JSON.stringify(data));
+  const pruneStaleStorageCaches = () => {
+    if (typeof window === 'undefined') return;
+    try {
+      const heavyKeys = ['notifications', 'apiUsage', 'validationLogs', 'logs', 'mxState_results'];
+      Object.keys(localStorage).forEach(k => {
+        if (k.startsWith('user_') && (userRole === 'admin' || !k.startsWith(`user_${normalizedUserEmail}_`))) {
+          localStorage.removeItem(k);
+        } else if (heavyKeys.includes(k)) {
+          const val = localStorage.getItem(k);
+          if (val && val.length > 250000) {
+            localStorage.removeItem(k);
+          }
+        }
+      });
+    } catch {
+      // Ignore storage access errors
+    }
   };
 
-  // Fetch initial data from Supabase and hydrate from localStorage
+  const compactDataForStorage = (key: string, data: any) => {
+    if (!Array.isArray(data)) {
+      if (key === 'smtpSettings' && data && typeof data === 'object' && typeof data.senderAvatar === 'string' && data.senderAvatar.length > 120000) {
+        return { ...data, senderAvatar: '' };
+      }
+      return data;
+    }
+    switch (key) {
+      case 'notifications':
+        return data.slice(0, 50).map((n: any) => ({
+          ...n,
+          message: typeof n.message === 'string' && n.message.length > 300 ? n.message.slice(0, 300) : n.message
+        }));
+      case 'apiUsage':
+        return data.slice(0, 100);
+      case 'validationLogs':
+        return data.slice(0, 100);
+      case 'logs':
+        return data.slice(0, 100);
+      case 'campaigns':
+        return data.slice(0, 40).map((c: any) => ({
+          ...c,
+          body: undefined
+        }));
+      default:
+        return data;
+    }
+  };
+
+  const saveToStorage = (key: string, data: any) => {
+    if (!normalizedUserEmail || typeof window === 'undefined') return;
+    const storageKey = getStorageKey(key);
+    const payload = compactDataForStorage(key, data);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(payload));
+    } catch {
+      // QuotaExceededError fallback: evict bulky cache keys (data remains safe in Supabase & React state)
+      try {
+        const evictOrder = ['notifications', 'apiUsage', 'validationLogs', 'logs', 'mxState_results', 'campaigns', 'templates'];
+        Object.keys(localStorage).forEach(k => {
+          if (k.startsWith('user_') && k !== storageKey) {
+            localStorage.removeItem(k);
+          }
+        });
+        for (const k of evictOrder) {
+          const targetKey = getStorageKey(k);
+          if (targetKey !== storageKey) {
+            localStorage.removeItem(targetKey);
+          }
+        }
+        const finalPayload = key === 'smtpSettings' && payload && typeof payload === 'object'
+          ? { ...payload, senderAvatar: '' }
+          : payload;
+        localStorage.setItem(storageKey, JSON.stringify(finalPayload));
+      } catch {
+        // Storage completely full; skip local cache write without throwing
+      }
+    }
+  };
+
+  const getCampaignBodies = (): Record<string, string> => {
+    try {
+      const raw = localStorage.getItem(getStorageKey('campaignBodies'));
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const saveCampaignBody = (id: string, body?: string) => {
+    if (!body) return;
+    try {
+      const bodies = getCampaignBodies();
+      bodies[id] = body;
+      const keys = Object.keys(bodies);
+      if (keys.length > 25) {
+        keys.slice(0, keys.length - 25).forEach(oldKey => delete bodies[oldKey]);
+      }
+      localStorage.setItem(getStorageKey('campaignBodies'), JSON.stringify(bodies));
+    } catch {
+      try {
+        localStorage.setItem(getStorageKey('campaignBodies'), JSON.stringify({ [id]: body }));
+      } catch {
+        // Skip cache write if storage is full
+      }
+    }
+  };
+
+  const removeCampaignBodies = (ids: string[]) => {
+    try {
+      const bodies = getCampaignBodies();
+      let changed = false;
+      ids.forEach(id => {
+        if (id in bodies) {
+          delete bodies[id];
+          changed = true;
+        }
+      });
+      if (changed) {
+        localStorage.setItem(getStorageKey('campaignBodies'), JSON.stringify(bodies));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const mergeCampaignBodies = (list: Campaign[]): Campaign[] => {
+    const bodies = getCampaignBodies();
+    return list.map(c => (c.body ? c : bodies[c.id] ? { ...c, body: bodies[c.id] } : c));
+  };
+
+  const getScopedDefaultTemplates = async (email: string, adminUser: boolean): Promise<(EmailTemplate & { user_email: string })[]> => {
+    const { DEFAULT_SECURITY_TEMPLATES } = await import('./data/securityTemplates');
+    const cleanEmail = email.trim().toLowerCase();
+    return DEFAULT_SECURITY_TEMPLATES.map(t => ({
+      ...t,
+      id: adminUser ? t.id : `${t.id}__${cleanEmail}`,
+      user_email: cleanEmail
+    }));
+  };
+
+  const refreshAddedUsersSet = async () => {
+    try {
+      const { data } = await supabase.from('allowed_emails').select('email');
+      const next = new Set<string>();
+      (data || []).forEach((row: any) => {
+        const e = String(row.email || '').trim().toLowerCase();
+        if (e && !ADMIN_EMAILS.includes(e)) {
+          next.add(e);
+        }
+      });
+      addedUsersSetRef.current = next;
+    } catch {
+      // Keep existing set on transient error
+    }
+  };
+
+  const isRowOwnedByAddedUser = (row: any, fields: string[] = ['user_email']): boolean => {
+    if (!row) return false;
+    const addedSet = addedUsersSetRef.current;
+    for (const field of fields) {
+      const val = row[field] ? String(row[field]).trim().toLowerCase() : '';
+      if (!val || val === 'unknown') continue;
+      if (addedSet.has(val)) return true;
+      if (field === 'user_email' && !ADMIN_EMAILS.includes(val)) return true;
+    }
+    return false;
+  };
+
+  const scopeQueryByOwner = (query: any, email: string, adminUser: boolean) => {
+    if (adminUser) {
+      return query.or(`user_email.is.null,user_email.in.(${ADMIN_EMAILS.join(',')})`);
+    }
+    return query.eq('user_email', email);
+  };
+
+  const fetchScopedTemplates = async (email: string, adminUser: boolean) => {
+    if (adminUser) {
+      const { data, error } = await supabase.from('templates').select('*');
+      if (!error && data) {
+        return { data: data.filter((r: any) => !isRowOwnedByAddedUser(r, ['user_email'])), missingTable: false };
+      }
+      return { data: null, missingTable: false };
+    }
+
+    const { data, error } = await supabase.from('user_templates').select('*').eq('user_email', email);
+    if (!error && data) return { data, missingTable: false };
+    if (error && isMissingTableError(error)) {
+      return { data: null, missingTable: true };
+    }
+    return { data: null, missingTable: false };
+  };
+
+  const fetchScopedCampaigns = async (email: string, adminUser: boolean) => {
+    if (adminUser) {
+      const { data, error } = await supabase.from('campaigns').select('*');
+      if (!error && data) {
+        return { data: data.filter((r: any) => !isRowOwnedByAddedUser(r, ['user_email'])), missingTable: false };
+      }
+      return { data: null, missingTable: false };
+    }
+
+    const { data, error } = await supabase.from('user_campaigns').select('*').eq('user_email', email);
+    if (!error && data) return { data, missingTable: false };
+    if (error && isMissingTableError(error)) {
+      return { data: null, missingTable: true };
+    }
+    return { data: null, missingTable: false };
+  };
+
+  const fetchScopedLogs = async (email: string, adminUser: boolean) => {
+    if (adminUser) {
+      const { data, error } = await supabase
+        .from('logs')
+        .select('*')
+        .order('timestamp', { ascending: false })
+        .range(0, 1999);
+      if (!error && data) {
+        return data.filter((r: any) => !isRowOwnedByAddedUser(r, ['user_email', 'sender']));
+      }
+      return null;
+    }
+
+    const { data, error } = await supabase
+      .from('user_logs')
+      .select('*')
+      .eq('user_email', email)
+      .order('timestamp', { ascending: false })
+      .range(0, 999);
+    if (!error && data) return data;
+    return null;
+  };
+
+  const fetchScopedValidationLogs = async (email: string, adminUser: boolean) => {
+    if (adminUser) {
+      const { data, error } = await supabase
+        .from('validation_logs')
+        .select('*')
+        .order('timestamp', { ascending: false })
+        .range(0, 1999);
+      if (!error && data) {
+        return data.filter((r: any) => !isRowOwnedByAddedUser(r, ['user_email']));
+      }
+      return null;
+    }
+
+    const { data, error } = await supabase
+      .from('user_validation_logs')
+      .select('*')
+      .eq('user_email', email)
+      .order('timestamp', { ascending: false })
+      .range(0, 999);
+    if (!error && data) return data;
+    return null;
+  };
+
+  const fetchScopedApiUsage = async (email: string, adminUser: boolean) => {
+    if (adminUser) {
+      const { data, error } = await supabase
+        .from('api_usage')
+        .select('*')
+        .order('timestamp', { ascending: false })
+        .range(0, 4999);
+      if (!error && data) {
+        return data.filter((r: any) => !isRowOwnedByAddedUser(r, ['user_email', 'email']));
+      }
+      return null;
+    }
+
+    const { data, error } = await supabase
+      .from('user_api_usage')
+      .select('*')
+      .eq('user_email', email)
+      .order('timestamp', { ascending: false })
+      .range(0, 999);
+    if (!error && data) return data;
+    return null;
+  };
+
+  const fetchScopedNotifications = async (email: string, adminUser: boolean) => {
+    if (adminUser) {
+      const { data, error } = await supabase
+        .from('notifications')
+        .select('*')
+        .eq('isRead', false)
+        .order('timestamp', { ascending: false })
+        .range(0, 1999);
+      if (!error && data) {
+        return data.filter((r: any) => !isRowOwnedByAddedUser(r, ['user_email', 'recipientEmail']));
+      }
+      return null;
+    }
+
+    const { data, error } = await supabase
+      .from('user_notifications')
+      .select('*')
+      .eq('isRead', false)
+      .eq('user_email', email)
+      .order('timestamp', { ascending: false })
+      .range(0, 499);
+    if (!error && data) return data;
+    return null;
+  };
+
+  // Fetch initial data from Supabase and hydrate from scoped localStorage
   useEffect(() => {
-    if (isAuthenticated !== true) return;
-    if (userRole === 'user' && !userEmail) return;
+    if (isAuthenticated !== true || !normalizedUserEmail) return;
+
+    const emailKey = normalizedUserEmail;
+    const adminUser = isAdmin;
 
     async function loadData() {
       setIsLoading(true);
       try {
-        // 1. Initially try to hydrate from localStorage for instant-load using prefixed keys
-        const savedTemplates = localStorage.getItem(getStorageKey('templates'));
-        if (savedTemplates) setTemplates(JSON.parse(savedTemplates));
+        pruneStaleStorageCaches();
+        if (adminUser) {
+          await refreshAddedUsersSet();
+        }
+        // 1. Hydrate from scoped localStorage cache safely
+        const readCached = (k: string) => {
+          try {
+            const raw = localStorage.getItem(getStorageKey(k));
+            return raw ? JSON.parse(raw) : null;
+          } catch {
+            return null;
+          }
+        };
 
-        const savedCampaigns = localStorage.getItem(getStorageKey('campaigns'));
-        if (savedCampaigns) setCampaigns(JSON.parse(savedCampaigns));
-        else setCampaigns([]);
+        const savedTemplates = readCached('templates');
+        setTemplates(Array.isArray(savedTemplates) ? savedTemplates : []);
 
-        const savedLogs = localStorage.getItem(getStorageKey('logs'));
-        if (savedLogs) setLogs(JSON.parse(savedLogs));
-        else setLogs([]);
+        const savedCampaigns = readCached('campaigns');
+        setCampaigns(Array.isArray(savedCampaigns) ? savedCampaigns : []);
 
-        const savedValidationLogs = localStorage.getItem(getStorageKey('validationLogs'));
-        if (savedValidationLogs) setValidationLogs(JSON.parse(savedValidationLogs));
-        else setValidationLogs([]);
+        const savedLogs = readCached('logs');
+        setLogs(Array.isArray(savedLogs) ? savedLogs : []);
 
-        const savedApiUsage = localStorage.getItem(getStorageKey('apiUsage'));
-        if (savedApiUsage) setApiUsage(JSON.parse(savedApiUsage));
-        else setApiUsage([]);
+        const savedValidationLogs = readCached('validationLogs');
+        setValidationLogs(Array.isArray(savedValidationLogs) ? savedValidationLogs : []);
 
-        // Load active SMTP configuration from backend API
+        const savedApiUsage = readCached('apiUsage');
+        setApiUsage(Array.isArray(savedApiUsage) ? savedApiUsage : []);
+
+        const savedNotifs = readCached('notifications');
+        setNotifications(Array.isArray(savedNotifs) ? savedNotifs : []);
+
+        // 2. Load active SMTP configuration scoped to logged-in user
         try {
           const res = await fetchWithAuth('/api/smtp-config');
           const data = await res.json();
           if (data.status === 'ok' && data.profiles && data.profiles.length > 0) {
-            const primaryProfil = data.profiles.find((p: any) => p.id === 'primary') || data.profiles[0];
-            setSmtpSettings(primaryProfil);
-            saveToStorage('smtpSettings', primaryProfil);
-            setIsConnected(primaryProfil.isVerified || false);
+            const primaryProfile = data.profiles.find((p: any) => p.id === 'primary') || data.profiles[0];
+            setSmtpSettings(primaryProfile);
+            setIsConnected(primaryProfile.isVerified || false);
+            saveToStorage('smtpSettings', primaryProfile);
           } else {
-            if (userRole === 'admin') {
-              const savedSmtp = localStorage.getItem(getStorageKey('smtpSettings'));
-              if (savedSmtp) {
-                const parsed = JSON.parse(savedSmtp);
-                setSmtpSettings(parsed);
-                setIsConnected(parsed.isVerified || false);
-              } else {
-                setSmtpSettings({ 
-                  id: 'primary', 
-                  gmailAddress: 'bugtest999ktest2@gmail.com', 
-                  appPassword: '', 
-                  senderName: 'Admin', 
-                  senderAvatar: '', 
-                  host: 'smtp.gmail.com', 
-                  port: 587 
-                });
-                setIsConnected(false);
-              }
+            const parsedSmtp = readCached('smtpSettings');
+            if (parsedSmtp) {
+              setSmtpSettings(parsedSmtp);
+              setIsConnected(parsedSmtp.isVerified || false);
             } else {
-              const savedSmtp = localStorage.getItem(getStorageKey('smtpSettings'));
-              if (savedSmtp) {
-                const parsed = JSON.parse(savedSmtp);
-                setSmtpSettings(parsed);
-                setIsConnected(parsed.isVerified || false);
-              } else {
-                setSmtpSettings({
-                  id: userEmail || '',
-                  gmailAddress: userEmail || '',
-                  appPassword: '',
-                  senderName: '',
-                  senderAvatar: '',
-                  host: 'smtp.gmail.com',
-                  port: 587
-                });
-                setIsConnected(false);
+              setSmtpSettings({
+                id: userRole === 'user' ? emailKey : 'primary',
+                gmailAddress: userRole === 'user' ? emailKey : '',
+                appPassword: '',
+                senderName: '',
+                senderAvatar: '',
+                host: 'smtp.gmail.com',
+                port: 587
+              });
+              setIsConnected(false);
+              if (userRole === 'user') {
                 setActiveTab('smtp');
                 addToast('Please configure your SMTP settings to begin.', 'success');
               }
             }
           }
         } catch (err) {
-          console.error("Failed to load active SMTP config:", err);
-          const savedSmtp = localStorage.getItem(getStorageKey('smtpSettings'));
-          if (savedSmtp) {
-            try {
-              const parsed = JSON.parse(savedSmtp);
-              if (parsed.gmailAddress?.includes('ragow')) {
-                localStorage.removeItem(getStorageKey('smtpSettings'));
-              } else {
-                setSmtpSettings(parsed);
-                setIsConnected(parsed.isVerified || false);
-              }
-            } catch {
-              localStorage.removeItem(getStorageKey('smtpSettings'));
-            }
-          }
-        }
-
-        // If the logged-in user is a normal user (non-admin), we keep their templates/campaigns in localStorage but load/sync their logs from Supabase securely
-        if (userRole === 'user') {
-          setCampaignTags([]);
-          const localTemplates = localStorage.getItem(getStorageKey('templates'));
-          if (!localTemplates) {
-            const { DEFAULT_SECURITY_TEMPLATES } = await import('./data/securityTemplates');
-            setTemplates(DEFAULT_SECURITY_TEMPLATES);
-            saveToStorage('templates', DEFAULT_SECURITY_TEMPLATES);
+          console.error('Failed to load active SMTP config:', err);
+          const parsedSmtp = readCached('smtpSettings');
+          if (parsedSmtp) {
+            setSmtpSettings(parsedSmtp);
+            setIsConnected(parsedSmtp.isVerified || false);
           } else {
-            setTemplates(JSON.parse(localTemplates));
+            localStorage.removeItem(getStorageKey('smtpSettings'));
           }
-          
-          const localCampaigns = localStorage.getItem(getStorageKey('campaigns'));
-          if (localCampaigns) setCampaigns(JSON.parse(localCampaigns));
-          else setCampaigns([]);
-
-          // 1. Isolated Fetch logs for normal user (where sender === userEmail)
-          try {
-            const { data: logsData } = await supabase.from('logs').select('*').eq('sender', userEmail).order('timestamp', { ascending: false });
-            if (logsData && logsData.length > 0) {
-              setLogs(logsData);
-              saveToStorage('logs', logsData);
-            } else {
-              const localLogs = localStorage.getItem(getStorageKey('logs'));
-              if (localLogs) setLogs(JSON.parse(localLogs));
-              else setLogs([]);
-            }
-          } catch (e) {
-            console.log('User logs fetch failed:', e);
-            const localLogs = localStorage.getItem(getStorageKey('logs'));
-            if (localLogs) setLogs(JSON.parse(localLogs));
-          }
-
-          // 2. Isolated Fetch validation logs for normal user (where user_email === userEmail)
-          try {
-            const { data: valLogsData } = await supabase.from('validation_logs').select('*').eq('user_email', userEmail).order('timestamp', { ascending: false });
-            if (valLogsData && valLogsData.length > 0) {
-              setValidationLogs(valLogsData);
-              saveToStorage('validationLogs', valLogsData);
-            } else {
-              const localValidationLogs = localStorage.getItem(getStorageKey('validationLogs'));
-              if (localValidationLogs) setValidationLogs(JSON.parse(localValidationLogs));
-              else setValidationLogs([]);
-            }
-          } catch (e) {
-            console.log('User validation logs fetch failed:', e);
-            const localValidationLogs = localStorage.getItem(getStorageKey('validationLogs'));
-            if (localValidationLogs) setValidationLogs(JSON.parse(localValidationLogs));
-          }
-
-          // 3. Isolated Fetch API usage for normal user (where email === userEmail)
-          try {
-            const { data: apiUsageData } = await supabase.from('api_usage').select('*').eq('email', userEmail).order('timestamp', { ascending: false });
-            if (apiUsageData && apiUsageData.length > 0) {
-              setApiUsage(apiUsageData);
-              saveToStorage('apiUsage', apiUsageData);
-            } else {
-              const localApiUsage = localStorage.getItem(getStorageKey('apiUsage'));
-              if (localApiUsage) setApiUsage(JSON.parse(localApiUsage));
-              else setApiUsage([]);
-            }
-          } catch (e) {
-            console.log('User api_usage fetch failed:', e);
-            const localApiUsage = localStorage.getItem(getStorageKey('apiUsage'));
-            if (localApiUsage) setApiUsage(JSON.parse(localApiUsage));
-          }
-
-          setIsLoading(false);
-          return;
         }
-        
-        // 2. Fetch from Supabase as source of truth
+
+        // 3. Load Templates scoped to this user in their dedicated Supabase table
         try {
-          const { data: templatesData } = await supabase.from('templates').select('*');
+          const { data: templatesData, missingTable } = await fetchScopedTemplates(emailKey, adminUser);
+          const templatesTable = getScopedTable('templates', adminUser);
           if (templatesData) {
             if (templatesData.length === 0) {
-              // Auto-seed the 5 default security templates for our user
-              const { DEFAULT_SECURITY_TEMPLATES } = await import('./data/securityTemplates');
-              await supabase.from('templates').upsert(DEFAULT_SECURITY_TEMPLATES);
-              setTemplates(DEFAULT_SECURITY_TEMPLATES);
-              saveToStorage('templates', DEFAULT_SECURITY_TEMPLATES);
+              const scopedDefaults = await getScopedDefaultTemplates(emailKey, adminUser);
+              const { error: seedErr } = await supabase.from(templatesTable).upsert(scopedDefaults);
+              if (seedErr && isMissingColumnError(seedErr) && adminUser) {
+                await supabase.from('templates').upsert(scopedDefaults.map(({ user_email: _u, ...rest }) => rest));
+              }
+              setTemplates(scopedDefaults);
+              saveToStorage('templates', scopedDefaults);
             } else {
               setTemplates(templatesData);
               saveToStorage('templates', templatesData);
             }
+          } else if (missingTable && (!Array.isArray(savedTemplates) || savedTemplates.length === 0)) {
+            const scopedDefaults = await getScopedDefaultTemplates(emailKey, adminUser);
+            setTemplates(scopedDefaults);
+            saveToStorage('templates', scopedDefaults);
           }
         } catch (e) {
           console.log('Templates table fetch failed:', e);
         }
-        
+
+        // 4. Load Campaigns scoped to this user in Supabase
         try {
-          const { data: campaignsData } = await supabase.from('campaigns').select('*');
+          const { data: campaignsData } = await fetchScopedCampaigns(emailKey, adminUser);
           if (campaignsData) {
-            setCampaigns(campaignsData);
-            saveToStorage('campaigns', campaignsData);
+            const mergedCampaigns = mergeCampaignBodies(campaignsData);
+            setCampaigns(mergedCampaigns);
+            saveToStorage('campaigns', mergedCampaigns);
           }
         } catch (e) {
           console.log('Campaigns table fetch failed:', e);
         }
-        
+
+        // 5. Load Send Logs scoped to this user
         try {
-          const { data: logsData } = await supabase.from('logs').select('*').order('timestamp', { ascending: false });
+          const logsData = await fetchScopedLogs(emailKey, adminUser);
           if (logsData) {
             setLogs(logsData);
             saveToStorage('logs', logsData);
@@ -861,9 +1129,10 @@ export default function App() {
         } catch (e) {
           console.log('Logs table fetch failed:', e);
         }
-        
+
+        // 6. Load Validation Logs scoped to this user
         try {
-          const { data: valLogsData } = await supabase.from('validation_logs').select('*').order('timestamp', { ascending: false });
+          const valLogsData = await fetchScopedValidationLogs(emailKey, adminUser);
           if (valLogsData) {
             setValidationLogs(valLogsData);
             saveToStorage('validationLogs', valLogsData);
@@ -872,20 +1141,22 @@ export default function App() {
           console.log('Validation logs table fetch failed:', e);
         }
 
+        // 7. Load API Usage scoped to this user
         try {
-          const { data: apiUsageData } = await supabase.from('api_usage').select('*').order('timestamp', { ascending: false });
+          const apiUsageData = await fetchScopedApiUsage(emailKey, adminUser);
           if (apiUsageData) {
             setApiUsage(apiUsageData);
             saveToStorage('apiUsage', apiUsageData);
           }
         } catch (e) {
-          console.log('api_usage table fetch failed (table may not exist yet):', e);
+          console.log('api_usage table fetch failed:', e);
         }
 
+        // 8. Load Notifications scoped to this user
         try {
-          const { data: notificationsData } = await supabase.from('notifications').select('*').eq('isRead', false).order('timestamp', { ascending: false });
+          const notificationsData = await fetchScopedNotifications(emailKey, adminUser);
           if (notificationsData) {
-            setNotifications(notificationsData.map((n: any) => ({
+            const mapped = notificationsData.map((n: any) => ({
               id: n.id,
               title: n.title,
               message: n.message,
@@ -893,14 +1164,15 @@ export default function App() {
               isRead: n.isRead,
               recipientEmail: n.recipientEmail,
               timestamp: n.timestamp
-            })));
-            saveToStorage('notifications', notificationsData);
+            }));
+            setNotifications(mapped);
+            saveToStorage('notifications', mapped);
           }
         } catch (e) {
           console.log('Notifications table fetch failed:', e);
         }
 
-        // Fetch campaign tags
+        // 9. Fetch user-scoped Campaign Tags
         try {
           const res = await fetchWithAuth('/api/campaign-tags');
           const data = await res.json();
@@ -910,7 +1182,6 @@ export default function App() {
         } catch (e) {
           console.log('Campaign tags fetch failed:', e);
         }
-        
       } catch (error) {
         console.error('Error fetching data:', error);
       } finally {
@@ -919,124 +1190,103 @@ export default function App() {
     }
     loadData();
 
-    let logsSubscription: any = null;
-    let campaignsSubscription: any = null;
-    let templatesSubscription: any = null;
-    let validationLogsSubscription: any = null;
-    let apiUsageSubscription: any = null;
-    let notificationsSubscription: any = null;
+    // Per-user real-time subscriptions on Admin native tables vs Added User user_* tables
+    const ownerFilter = !adminUser ? `user_email=eq.${emailKey}` : undefined;
+    const logsTable = getScopedTable('logs', adminUser);
+    const campaignsTable = getScopedTable('campaigns', adminUser);
+    const templatesTable = getScopedTable('templates', adminUser);
+    const valLogsTable = getScopedTable('validation_logs', adminUser);
+    const apiUsageTable = getScopedTable('api_usage', adminUser);
+    const notifsTable = getScopedTable('notifications', adminUser);
 
-    if (userRole !== 'user') {
-      // Set up real-time subscriptions for admin
-      logsSubscription = supabase.channel('public:logs')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'logs' }, async () => {
-          const { data: logsData } = await supabase.from('logs').select('*').order('timestamp', { ascending: false });
-          if (logsData) {
-            setLogs(logsData);
-            saveToStorage('logs', logsData);
-          }
-        })
-        .subscribe();
+    const allowedEmailsSubscription = adminUser
+      ? supabase.channel(`public:allowed_emails:${emailKey}`)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'allowed_emails' }, async () => {
+            await refreshAddedUsersSet();
+          })
+          .subscribe()
+      : null;
 
-      campaignsSubscription = supabase.channel('public:campaigns')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'campaigns' }, async () => {
-          const { data: campaignsData } = await supabase.from('campaigns').select('*');
-          if (campaignsData) {
-            setCampaigns(campaignsData);
-            saveToStorage('campaigns', campaignsData);
-          }
-        })
-        .subscribe();
+    const logsSubscription = supabase.channel(`public:${logsTable}:${emailKey}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: logsTable, ...(ownerFilter ? { filter: ownerFilter } : {}) }, async () => {
+        const logsData = await fetchScopedLogs(emailKey, adminUser);
+        if (logsData) {
+          setLogs(logsData);
+          saveToStorage('logs', logsData);
+        }
+      })
+      .subscribe();
 
-      templatesSubscription = supabase.channel('public:templates')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'templates' }, async () => {
-          const { data: templatesData } = await supabase.from('templates').select('*');
-          if (templatesData) {
-            setTemplates(templatesData);
-            saveToStorage('templates', templatesData);
-          }
-        })
-        .subscribe();
+    const campaignsSubscription = supabase.channel(`public:${campaignsTable}:${emailKey}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: campaignsTable, ...(ownerFilter ? { filter: ownerFilter } : {}) }, async () => {
+        const { data: campaignsData } = await fetchScopedCampaigns(emailKey, adminUser);
+        if (campaignsData) {
+          const mergedCampaigns = mergeCampaignBodies(campaignsData);
+          setCampaigns(mergedCampaigns);
+          saveToStorage('campaigns', mergedCampaigns);
+        }
+      })
+      .subscribe();
 
-      validationLogsSubscription = supabase.channel('public:validation_logs')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'validation_logs' }, async () => {
-          const { data: valLogsData } = await supabase.from('validation_logs').select('*').order('timestamp', { ascending: false });
-          if (valLogsData) {
-            setValidationLogs(valLogsData);
-            saveToStorage('validationLogs', valLogsData);
-          }
-        })
-        .subscribe();
+    const templatesSubscription = supabase.channel(`public:${templatesTable}:${emailKey}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: templatesTable, ...(ownerFilter ? { filter: ownerFilter } : {}) }, async () => {
+        const { data: templatesData } = await fetchScopedTemplates(emailKey, adminUser);
+        if (templatesData) {
+          setTemplates(templatesData);
+          saveToStorage('templates', templatesData);
+        }
+      })
+      .subscribe();
 
-      apiUsageSubscription = supabase.channel('public:api_usage')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'api_usage' }, async () => {
-          const { data: apiUsageData } = await supabase.from('api_usage').select('*').order('timestamp', { ascending: false });
-          if (apiUsageData) {
-            setApiUsage(apiUsageData);
-            saveToStorage('apiUsage', apiUsageData);
-          }
-        })
-        .subscribe();
+    const validationLogsSubscription = supabase.channel(`public:${valLogsTable}:${emailKey}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: valLogsTable, ...(ownerFilter ? { filter: ownerFilter } : {}) }, async () => {
+        const valLogsData = await fetchScopedValidationLogs(emailKey, adminUser);
+        if (valLogsData) {
+          setValidationLogs(valLogsData);
+          saveToStorage('validationLogs', valLogsData);
+        }
+      })
+      .subscribe();
 
-      notificationsSubscription = supabase.channel('public:notifications')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, async () => {
-          const { data: notificationsData } = await supabase.from('notifications').select('*').eq('isRead', false).order('timestamp', { ascending: false });
-          if (notificationsData) {
-            setNotifications(notificationsData.map((n: any) => ({
-              id: n.id,
-              title: n.title,
-              message: n.message,
-              type: n.type,
-              isRead: n.isRead,
-              recipientEmail: n.recipientEmail,
-              timestamp: n.timestamp
-            })));
-            saveToStorage('notifications', notificationsData);
-          }
-        })
-        .subscribe();
-    } else {
-      // Set up real-time subscriptions for user role
-      logsSubscription = supabase.channel(`public:logs:${userEmail}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'logs' }, async () => {
-          const { data: logsData } = await supabase.from('logs').select('*').eq('sender', userEmail).order('timestamp', { ascending: false });
-          if (logsData) {
-            setLogs(logsData);
-            saveToStorage('logs', logsData);
-          }
-        })
-        .subscribe();
+    const apiUsageSubscription = supabase.channel(`public:${apiUsageTable}:${emailKey}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: apiUsageTable, ...(ownerFilter ? { filter: ownerFilter } : {}) }, async () => {
+        const apiUsageData = await fetchScopedApiUsage(emailKey, adminUser);
+        if (apiUsageData) {
+          setApiUsage(apiUsageData);
+          saveToStorage('apiUsage', apiUsageData);
+        }
+      })
+      .subscribe();
 
-      validationLogsSubscription = supabase.channel(`public:validation_logs:${userEmail}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'validation_logs' }, async () => {
-          const { data: valLogsData } = await supabase.from('validation_logs').select('*').eq('user_email', userEmail).order('timestamp', { ascending: false });
-          if (valLogsData) {
-            setValidationLogs(valLogsData);
-            saveToStorage('validationLogs', valLogsData);
-          }
-        })
-        .subscribe();
-
-      apiUsageSubscription = supabase.channel(`public:api_usage:${userEmail}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'api_usage' }, async () => {
-          const { data: apiUsageData } = await supabase.from('api_usage').select('*').eq('email', userEmail).order('timestamp', { ascending: false });
-          if (apiUsageData) {
-            setApiUsage(apiUsageData);
-            saveToStorage('apiUsage', apiUsageData);
-          }
-        })
-        .subscribe();
-    }
+    const notificationsSubscription = supabase.channel(`public:${notifsTable}:${emailKey}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: notifsTable, ...(ownerFilter ? { filter: ownerFilter } : {}) }, async () => {
+        const notificationsData = await fetchScopedNotifications(emailKey, adminUser);
+        if (notificationsData) {
+          const mapped = notificationsData.map((n: any) => ({
+            id: n.id,
+            title: n.title,
+            message: n.message,
+            type: n.type,
+            isRead: n.isRead,
+            recipientEmail: n.recipientEmail,
+            timestamp: n.timestamp
+          }));
+          setNotifications(mapped);
+          saveToStorage('notifications', mapped);
+        }
+      })
+      .subscribe();
 
     return () => {
-      if (logsSubscription) supabase.removeChannel(logsSubscription);
-      if (campaignsSubscription) supabase.removeChannel(campaignsSubscription);
-      if (templatesSubscription) supabase.removeChannel(templatesSubscription);
-      if (validationLogsSubscription) supabase.removeChannel(validationLogsSubscription);
-      if (apiUsageSubscription) supabase.removeChannel(apiUsageSubscription);
-      if (notificationsSubscription) supabase.removeChannel(notificationsSubscription);
+      if (allowedEmailsSubscription) supabase.removeChannel(allowedEmailsSubscription);
+      supabase.removeChannel(logsSubscription);
+      supabase.removeChannel(campaignsSubscription);
+      supabase.removeChannel(templatesSubscription);
+      supabase.removeChannel(validationLogsSubscription);
+      supabase.removeChannel(apiUsageSubscription);
+      supabase.removeChannel(notificationsSubscription);
     };
-  }, [isAuthenticated, userRole, userEmail]);
+  }, [isAuthenticated, userRole, normalizedUserEmail]);
 
   const addToast = (message: string, type: 'success' | 'error') => {
     const isDuplicate = toasts.some(t => t.message === message);
@@ -1084,12 +1334,20 @@ export default function App() {
       saveToStorage('templates', next);
       return next;
     });
-    if (userRole === 'user') {
-      addToast('Template saved', 'success');
-      return;
-    }
+
     try {
-      await supabase.from('templates').upsert(payload);
+      const templatesTable = getScopedTable('templates', isAdmin);
+      const { error } = await supabase.from(templatesTable).upsert({ ...payload, user_email: normalizedUserEmail });
+      if (error) {
+        if (isMissingColumnError(error) && isAdmin) {
+          await supabase.from('templates').upsert(payload);
+        } else if (isMissingTableError(error)) {
+          addToast('User workspace tables are not initialized in Supabase. Please run added_users_tables.sql.', 'error');
+          return;
+        } else if (!isMissingColumnError(error)) {
+          throw error;
+        }
+      }
       addToast('Template saved', 'success');
     } catch (e) {
       console.log('Save Template failed:', e);
@@ -1108,13 +1366,20 @@ export default function App() {
           saveToStorage('templates', next);
           return next;
         });
-        if (userRole === 'user') {
-          addToast('Template deleted', 'success');
-          return;
-        }
         try {
-          const { error } = await supabase.from('templates').delete().eq('id', id);
-          if (error) throw error;
+          const templatesTable = getScopedTable('templates', isAdmin);
+          const { error } = await scopeQueryByOwner(
+            supabase.from(templatesTable).delete().eq('id', id),
+            normalizedUserEmail,
+            isAdmin
+          );
+          if (error) {
+            if (isMissingColumnError(error) && isAdmin) {
+              await supabase.from('templates').delete().eq('id', id);
+            } else if (!isMissingColumnError(error) && !isMissingTableError(error)) {
+              throw error;
+            }
+          }
           addToast('Template deleted', 'success');
         } catch (e) {
           console.error('Delete template failed:', e);
@@ -1126,22 +1391,27 @@ export default function App() {
 
   const handleSeedTemplates = async () => {
     try {
-      const { DEFAULT_SECURITY_TEMPLATES } = await import('./data/securityTemplates');
+      const scopedDefaults = await getScopedDefaultTemplates(normalizedUserEmail, isAdmin);
+      const cleanTemplates: EmailTemplate[] = scopedDefaults.map(({ user_email: _u, ...rest }) => rest);
       setTemplates(prev => {
-        // Prevent duplicate IDs
-        const filteredPrev = prev.filter(p => !DEFAULT_SECURITY_TEMPLATES.some(d => d.id === p.id));
-        const next = [...DEFAULT_SECURITY_TEMPLATES, ...filteredPrev];
+        const filteredPrev = prev.filter(p => !cleanTemplates.some(d => d.id === p.id));
+        const next = [...cleanTemplates, ...filteredPrev];
         saveToStorage('templates', next);
         return next;
       });
 
-      if (userRole === 'user') {
-        addToast('5 Security & VDP templates successfully imported / updated!', 'success');
-        return;
+      const templatesTable = getScopedTable('templates', isAdmin);
+      const { error } = await supabase.from(templatesTable).upsert(scopedDefaults);
+      if (error) {
+        if (isMissingColumnError(error) && isAdmin) {
+          await supabase.from('templates').upsert(cleanTemplates);
+        } else if (isMissingTableError(error)) {
+          addToast('User workspace tables are not initialized in Supabase. Please run added_users_tables.sql.', 'error');
+          return;
+        } else if (!isMissingColumnError(error)) {
+          throw error;
+        }
       }
-
-      const { error } = await supabase.from('templates').upsert(DEFAULT_SECURITY_TEMPLATES);
-      if (error) throw error;
       addToast('5 Security & VDP templates successfully imported / updated!', 'success');
     } catch (e) {
       console.error('Error seeding templates:', e);
@@ -1151,10 +1421,14 @@ export default function App() {
 
   const handleSaveCampaign = async (payload: Campaign, silent: boolean = false) => {
     // Sanitize tag: convert empty string to null for DB foreign key satisfaction
-    const sanitizedPayload = {
+    const sanitizedPayload: Campaign = {
       ...payload,
       tag: payload.tag && payload.tag.trim() !== '' ? payload.tag : null
     };
+
+    if (sanitizedPayload.body) {
+      saveCampaignBody(sanitizedPayload.id, sanitizedPayload.body);
+    }
 
     setCampaigns(prev => {
       const idx = prev.findIndex(c => c.id === sanitizedPayload.id);
@@ -1168,13 +1442,25 @@ export default function App() {
       saveToStorage('campaigns', next);
       return next;
     });
-    if (userRole === 'user') {
-      if (!silent) addToast('Campaign saved', 'success');
-      return;
-    }
+
     try {
-      const { error } = await supabase.from('campaigns').upsert(sanitizedPayload);
-      if (error) throw error;
+      const campaignsTable = getScopedTable('campaigns', isAdmin);
+      let { error } = await supabase.from(campaignsTable).upsert({
+        ...sanitizedPayload,
+        user_email: normalizedUserEmail
+      });
+      if (error && isMissingColumnError(error) && isAdmin) {
+        const { body: _body, ...withoutBody } = sanitizedPayload;
+        const fb = await supabase.from('campaigns').upsert(withoutBody);
+        error = fb.error;
+      }
+      if (error) {
+        if (isMissingTableError(error)) {
+          addToast('User workspace tables are not initialized in Supabase. Please run added_users_tables.sql.', 'error');
+          return;
+        }
+        throw error;
+      }
       if (!silent) addToast('Campaign saved', 'success');
     } catch (e: any) {
       console.error('Save campaign failed:', e);
@@ -1188,18 +1474,26 @@ export default function App() {
       message: `Permanently destroy all records for "${name}"? This action cannot be undone.`,
       confirmText: 'Delete Campaign',
       onConfirm: async () => {
+        removeCampaignBodies([id]);
         setCampaigns(prev => {
           const next = prev.filter(c => c.id !== id);
           saveToStorage('campaigns', next);
           return next;
         });
-        if (userRole === 'user') {
-          addToast('Campaign deleted', 'success');
-          return;
-        }
         try {
-          const { error } = await supabase.from('campaigns').delete().eq('id', id);
-          if (error) throw error;
+          const campaignsTable = getScopedTable('campaigns', isAdmin);
+          const { error } = await scopeQueryByOwner(
+            supabase.from(campaignsTable).delete().eq('id', id),
+            normalizedUserEmail,
+            isAdmin
+          );
+          if (error) {
+            if (isMissingColumnError(error) && isAdmin) {
+              await supabase.from('campaigns').delete().eq('id', id);
+            } else if (!isMissingColumnError(error) && !isMissingTableError(error)) {
+              throw error;
+            }
+          }
           addToast('Campaign deleted', 'success');
         } catch (e) {
           console.error('Delete campaign failed:', e);
@@ -1210,19 +1504,23 @@ export default function App() {
   };
 
   const handleDeleteCampaignsByTag = async (tag: string) => {
-    if (userRole === 'user') {
-      setCampaigns(prev => {
-        const next = prev.filter(c => c.tag !== tag);
-        saveToStorage('campaigns', next);
-        return next;
-      });
-      addToast(`All records in '${tag}' set have been purged.`, 'success');
-      return;
-    }
+    const idsToDelete = campaigns.filter(c => c.tag === tag).map(c => c.id);
+    removeCampaignBodies(idsToDelete);
     try {
-      const { error } = await supabase.from('campaigns').delete().eq('tag', tag);
-      if (error) throw error;
-      
+      const campaignsTable = getScopedTable('campaigns', isAdmin);
+      const { error } = await scopeQueryByOwner(
+        supabase.from(campaignsTable).delete().eq('tag', tag),
+        normalizedUserEmail,
+        isAdmin
+      );
+      if (error) {
+        if (isMissingColumnError(error) && isAdmin) {
+          await supabase.from('campaigns').delete().eq('tag', tag);
+        } else if (!isMissingColumnError(error) && !isMissingTableError(error)) {
+          throw error;
+        }
+      }
+
       setCampaigns(prev => {
         const next = prev.filter(c => c.tag !== tag);
         saveToStorage('campaigns', next);
@@ -1236,9 +1534,10 @@ export default function App() {
   };
 
   const handleAddApiUsage = async (newUsage: Omit<UsageLog, 'id'>[]) => {
+    const ownerEmail = normalizedUserEmail || 'unknown';
     const logsWithId: UsageLog[] = newUsage.map(u => ({
       id: crypto.randomUUID(),
-      email: u.email || userEmail || 'unknown',
+      email: u.email || ownerEmail,
       type: u.type,
       provider: u.provider,
       timestamp: u.timestamp || new Date().toISOString(),
@@ -1252,14 +1551,22 @@ export default function App() {
     });
 
     try {
-      const { error } = await supabase.from('api_usage').insert(logsWithId);
-      if (error) console.error('Insert api_usage failed:', error);
+      const apiUsageTable = getScopedTable('api_usage', isAdmin);
+      const dbUsage = logsWithId.map(u => ({ ...u, user_email: ownerEmail }));
+      const { error } = await supabase.from(apiUsageTable).insert(dbUsage);
+      if (error && isMissingColumnError(error) && isAdmin) {
+        const fb = await supabase.from('api_usage').insert(logsWithId);
+        if (fb.error) console.error('Insert api_usage failed:', fb.error);
+      } else if (error && !isMissingTableError(error)) {
+        console.error('Insert api_usage failed:', error);
+      }
     } catch (e) {
       console.log('Insert api_usage failed:', e);
     }
   };
 
   const handleAddSendLogs = async (payloadLogs: SendLog[]) => {
+    const ownerEmail = normalizedUserEmail || 'unknown';
     setLogs(prev => {
       const next = [...payloadLogs, ...prev];
       saveToStorage('logs', next);
@@ -1268,7 +1575,7 @@ export default function App() {
 
     // Also add to persistent api_usage
     const usagePayload = payloadLogs.map(log => ({
-      email: userEmail || 'unknown',
+      email: ownerEmail,
       type: 'send' as const,
       provider: 'Nodemailer',
       timestamp: log.timestamp || new Date().toISOString(),
@@ -1277,8 +1584,7 @@ export default function App() {
     await handleAddApiUsage(usagePayload);
 
     try {
-      // Map campaignId to campaign_id if needed, but here we assume the DB column might be named campaignId or campaign_id
-      // Let's use the exact names from our SendLog interface for now or check supabase_schema.sql
+      const logsTable = getScopedTable('logs', isAdmin);
       const dbPayload = payloadLogs.map(log => ({
         id: log.id,
         recipient: log.recipient,
@@ -1288,15 +1594,19 @@ export default function App() {
         status: log.status,
         timestamp: log.timestamp,
         error: log.error,
-        sender: userEmail || 'unknown'
+        sender: ownerEmail
       }));
-      await supabase.from('logs').insert(dbPayload);
+      const { error } = await supabase.from(logsTable).insert(dbPayload.map(r => ({ ...r, user_email: ownerEmail })));
+      if (error && isMissingColumnError(error) && isAdmin) {
+        await supabase.from('logs').insert(dbPayload);
+      }
     } catch (e) {
       console.log('Insert logs failed:', e);
     }
   };
 
   const handleAddValidationLogs = async (newLogs: ValidationLog[]) => {
+    const ownerEmail = normalizedUserEmail || 'unknown';
     setValidationLogs(prev => {
       const next = [...newLogs, ...prev];
       saveToStorage('validationLogs', next);
@@ -1305,7 +1615,7 @@ export default function App() {
 
     // Also add to persistent api_usage
     const usagePayload = newLogs.map(log => ({
-      email: userEmail || 'unknown',
+      email: ownerEmail,
       type: 'validation' as const,
       provider: log.provider || 'None',
       timestamp: log.timestamp || new Date().toISOString(),
@@ -1314,6 +1624,7 @@ export default function App() {
     await handleAddApiUsage(usagePayload);
 
     try {
+      const valLogsTable = getScopedTable('validation_logs', isAdmin);
       const dbPayload = newLogs.map(log => ({
         id: log.id,
         email: log.email,
@@ -1322,29 +1633,26 @@ export default function App() {
         error: log.error || null,
         details: log.details || null,
         timestamp: log.timestamp || new Date().toISOString(),
-        user_email: userEmail || 'unknown'
+        user_email: ownerEmail,
+        ...(isAdmin ? {} : { provider: log.provider || null })
       }));
-      const { error } = await supabase.from('validation_logs').insert(dbPayload);
-      if (error) console.error('Insert validation logs failed:', error);
+      const { error } = await supabase.from(valLogsTable).insert(dbPayload);
+      if (error && !isMissingTableError(error)) console.error('Insert validation logs failed:', error);
     } catch (e) {
       console.log('Insert validation logs failed:', e);
     }
   };
 
   const handleClearValidationLogsFiltered = async (isValidLogs: boolean) => {
-    if (userRole === 'user') {
-      setValidationLogs(prev => {
-        const next = prev.filter(log => log.isValid !== isValidLogs);
-        saveToStorage('validationLogs', next);
-        return next;
-      });
-      addToast(`${isValidLogs ? 'Valid' : 'Invalid'} validation logs cleared.`, 'success');
-      return;
-    }
     try {
-      const { error } = await supabase.from('validation_logs').delete().eq('isValid', isValidLogs);
-      if (error) throw error;
-      
+      const valLogsTable = getScopedTable('validation_logs', isAdmin);
+      const { error } = await scopeQueryByOwner(
+        supabase.from(valLogsTable).delete().eq('isValid', isValidLogs),
+        normalizedUserEmail,
+        isAdmin
+      );
+      if (error && !isMissingTableError(error)) throw error;
+
       setValidationLogs(prev => {
         const next = prev.filter(log => log.isValid !== isValidLogs);
         saveToStorage('validationLogs', next);
@@ -1358,31 +1666,48 @@ export default function App() {
   };
 
   const handleMarkNotificationAsRead = async (id: string) => {
-    if (userRole === 'user') {
-      setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
-      return;
-    }
     try {
-      const { error } = await supabase.from('notifications').update({ isRead: true }).eq('id', id);
-      if (error) throw error;
-      
-      setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
+      const notifsTable = getScopedTable('notifications', isAdmin);
+      const { error } = await scopeQueryByOwner(
+        supabase.from(notifsTable).update({ isRead: true }).eq('id', id),
+        normalizedUserEmail,
+        isAdmin
+      );
+      if (error && isMissingColumnError(error) && isAdmin) {
+        await supabase.from('notifications').update({ isRead: true }).eq('id', id);
+      } else if (error && !isMissingColumnError(error) && !isMissingTableError(error)) {
+        throw error;
+      }
+
+      setNotifications(prev => {
+        const next = prev.map(n => n.id === id ? { ...n, isRead: true } : n);
+        saveToStorage('notifications', next);
+        return next;
+      });
     } catch (e) {
       console.error('Marking notification as read failed:', e);
     }
   };
 
   const handleMarkAllNotificationsAsRead = async () => {
-    if (userRole === 'user') {
-      setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
-      addToast('All notifications marked as read', 'success');
-      return;
-    }
     try {
-      const { error } = await supabase.from('notifications').update({ isRead: true }).eq('isRead', false);
-      if (error) throw error;
-      
-      setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+      const notifsTable = getScopedTable('notifications', isAdmin);
+      const { error } = await scopeQueryByOwner(
+        supabase.from(notifsTable).update({ isRead: true }).eq('isRead', false),
+        normalizedUserEmail,
+        isAdmin
+      );
+      if (error && isMissingColumnError(error) && isAdmin) {
+        await supabase.from('notifications').update({ isRead: true }).eq('isRead', false);
+      } else if (error && !isMissingColumnError(error) && !isMissingTableError(error)) {
+        throw error;
+      }
+
+      setNotifications(prev => {
+        const next = prev.map(n => ({ ...n, isRead: true }));
+        saveToStorage('notifications', next);
+        return next;
+      });
       addToast('All notifications marked as read', 'success');
     } catch (e) {
       console.error('Mark all notifications as read failed:', e);
@@ -1390,16 +1715,19 @@ export default function App() {
   };
 
   const handleClearNotifications = async () => {
-    if (userRole === 'user') {
-      setNotifications([]);
-      saveToStorage('notifications', []);
-      addToast('Notifications cleared', 'success');
-      return;
-    }
     try {
-      const { error } = await supabase.from('notifications').delete().neq('id', '_');
-      if (error) throw error;
-      
+      const notifsTable = getScopedTable('notifications', isAdmin);
+      const { error } = await scopeQueryByOwner(
+        supabase.from(notifsTable).delete().neq('id', '_'),
+        normalizedUserEmail,
+        isAdmin
+      );
+      if (error && isMissingColumnError(error) && isAdmin) {
+        await supabase.from('notifications').delete().neq('id', '_');
+      } else if (error && !isMissingColumnError(error) && !isMissingTableError(error)) {
+        throw error;
+      }
+
       setNotifications([]);
       saveToStorage('notifications', []);
       addToast('Notifications cleared', 'success');
@@ -1420,13 +1748,9 @@ export default function App() {
       recipientEmail: smtpSettings.gmailAddress,
       timestamp: new Date().toISOString()
     };
-    if (userRole === 'user') {
-      setNotifications(prev => [newNotif, ...prev]);
-      saveToStorage('notifications', [newNotif, ...notifications]);
-      return;
-    }
     try {
-      await supabase.from('notifications').insert({
+      const notifsTable = getScopedTable('notifications', isAdmin);
+      const baseNotif = {
         id: newNotif.id,
         title: newNotif.title,
         message: newNotif.message,
@@ -1434,27 +1758,44 @@ export default function App() {
         isRead: newNotif.isRead,
         "recipientEmail": newNotif.recipientEmail,
         timestamp: newNotif.timestamp
+      };
+      const { error } = await supabase.from(notifsTable).insert({
+        ...baseNotif,
+        user_email: normalizedUserEmail
       });
-      setNotifications(prev => [newNotif, ...prev]);
+      if (error && isMissingColumnError(error) && isAdmin) {
+        await supabase.from('notifications').insert(baseNotif);
+      }
+      setNotifications(prev => {
+        const next = [newNotif, ...prev];
+        saveToStorage('notifications', next);
+        return next;
+      });
     } catch (e) {
       console.error('Failed to add reply notification:', e);
     }
   };
 
   const handleClearLogs = async () => {
-    if (userRole === 'user') {
-      setLogs(prev => {
-        const next = prev.filter(isMXVerificationLog);
-        saveToStorage('logs', next);
-        return next;
-      });
-      addToast('Send logs cleared.', 'success');
-      return;
-    }
     try {
-      const { error } = await supabase.from('logs').delete().not('campaignName', 'like', 'MX Verification Run%');
-      if (error) throw error;
-      
+      if (isAdmin) {
+        await refreshAddedUsersSet();
+        const nonMxLogs = logs.filter(l => !isMXVerificationLog(l)).map(l => l.id);
+        if (nonMxLogs.length > 0) {
+          const { error } = await supabase.from('logs').delete().in('id', nonMxLogs);
+          if (error) throw error;
+        }
+      } else {
+        const { error } = await supabase
+          .from('user_logs')
+          .delete()
+          .not('campaignName', 'like', 'MX Verification Run%')
+          .eq('user_email', normalizedUserEmail);
+        if (error && !isMissingTableError(error)) {
+          throw error;
+        }
+      }
+
       setLogs(prev => {
         const next = prev.filter(isMXVerificationLog);
         saveToStorage('logs', next);
@@ -1468,19 +1809,21 @@ export default function App() {
   };
 
   const handleDeleteLogs = async (logIds: string[]) => {
-    if (userRole === 'user') {
-      setLogs(prev => {
-        const next = prev.filter(log => !logIds.includes(log.id));
-        saveToStorage('logs', next);
-        return next;
-      });
-      addToast(`${logIds.length} log${logIds.length > 1 ? 's' : ''} deleted.`, 'success');
-      return;
-    }
     try {
-      const { error } = await supabase.from('logs').delete().in('id', logIds);
-      if (error) throw error;
-      
+      if (isAdmin) {
+        const { error } = await supabase.from('logs').delete().in('id', logIds);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase
+          .from('user_logs')
+          .delete()
+          .in('id', logIds)
+          .eq('user_email', normalizedUserEmail);
+        if (error && !isMissingTableError(error)) {
+          throw error;
+        }
+      }
+
       setLogs(prev => {
         const next = prev.filter(log => !logIds.includes(log.id));
         saveToStorage('logs', next);
@@ -1494,19 +1837,15 @@ export default function App() {
   };
 
   const handleDeleteValidationLogs = async (logIds: string[]) => {
-    if (userRole === 'user') {
-      setValidationLogs(prev => {
-        const next = prev.filter(log => !logIds.includes(log.id));
-        saveToStorage('validationLogs', next);
-        return next;
-      });
-      addToast(`${logIds.length} validation log${logIds.length > 1 ? 's' : ''} deleted.`, 'success');
-      return;
-    }
     try {
-      const { error } = await supabase.from('validation_logs').delete().in('id', logIds);
-      if (error) throw error;
-      
+      const valLogsTable = getScopedTable('validation_logs', isAdmin);
+      const { error } = await scopeQueryByOwner(
+        supabase.from(valLogsTable).delete().in('id', logIds),
+        normalizedUserEmail,
+        isAdmin
+      );
+      if (error && !isMissingTableError(error)) throw error;
+
       setValidationLogs(prev => {
         const next = prev.filter(log => !logIds.includes(log.id));
         saveToStorage('validationLogs', next);
@@ -1520,16 +1859,23 @@ export default function App() {
   };
 
   const handleClearValidationSendLogs = async () => {
-    if (userRole === 'user') {
-      setLogs([]);
-      saveToStorage('logs', []);
-      addToast('Sent logs cleared.', 'success');
-      return;
-    }
     try {
-      const { error } = await supabase.from('logs').delete().neq('id', '_');
-      if (error) throw error;
-      
+      if (isAdmin) {
+        const allIds = logs.map(l => l.id);
+        if (allIds.length > 0) {
+          const { error } = await supabase.from('logs').delete().in('id', allIds);
+          if (error) throw error;
+        }
+      } else {
+        const { error } = await supabase
+          .from('user_logs')
+          .delete()
+          .eq('user_email', normalizedUserEmail);
+        if (error && !isMissingTableError(error)) {
+          throw error;
+        }
+      }
+
       setLogs([]);
       saveToStorage('logs', []);
       addToast('Sent logs cleared.', 'success');
@@ -1540,15 +1886,15 @@ export default function App() {
   };
 
   const handleRefreshLogs = async () => {
-    if (userRole === 'user') return;
     try {
-        const { data: logsData } = await supabase.from('logs').select('*');
-        if (logsData) {
-            setLogs(logsData);
-            saveToStorage('logs', logsData);
-        }
+      if (isAdmin) await refreshAddedUsersSet();
+      const logsData = await fetchScopedLogs(normalizedUserEmail, isAdmin);
+      if (logsData) {
+        setLogs(logsData);
+        saveToStorage('logs', logsData);
+      }
     } catch (e) {
-        console.error('Refresh logs failed:', e);
+      console.error('Refresh logs failed:', e);
     }
   };
 
@@ -1560,7 +1906,7 @@ export default function App() {
 
       let finalOpen = existingCampaign.openRate;
       let finalClick = existingCampaign.clickRate;
-      
+
       // Randomly simulate premium campaign metrics once it successfully completes sending
       if (status === 'completed' && existingCampaign.status !== 'completed' && existingCampaign.recipients.length > 0) {
         finalOpen = Math.round(55 + Math.random() * 32); // gold/green range
@@ -1575,17 +1921,25 @@ export default function App() {
         clickRate: finalClick
       };
 
-      if (userRole !== 'user') {
-        // Perform Supabase update asynchronously based on the local value
-        (async () => {
-          try {
-            const { error } = await supabase.from('campaigns').update(updatedCampaign).eq('id', campId);
-            if (error) console.log('Update campaign progress failed:', error);
-          } catch (err) {
-            console.log('Update campaign progress failed:', err);
+      (async () => {
+        try {
+          const campaignsTable = getScopedTable('campaigns', isAdmin);
+          const { body: _body, ...withoutBody } = updatedCampaign;
+          const dbPayload = isAdmin ? withoutBody : updatedCampaign;
+          const { error } = await scopeQueryByOwner(
+            supabase.from(campaignsTable).update(dbPayload).eq('id', campId),
+            normalizedUserEmail,
+            isAdmin
+          );
+          if (error && isMissingColumnError(error) && isAdmin) {
+            await supabase.from('campaigns').update(withoutBody).eq('id', campId);
+          } else if (error && !isMissingColumnError(error) && !isMissingTableError(error)) {
+            console.log('Update campaign progress failed:', error);
           }
-        })();
-      }
+        } catch (err) {
+          console.log('Update campaign progress failed:', err);
+        }
+      })();
 
       const nextCampaigns = prev.map(c => c.id === campId ? updatedCampaign : c);
       saveToStorage('campaigns', nextCampaigns);
@@ -2234,14 +2588,21 @@ export default function App() {
                                   saveToStorage('notifications', [newNotif, ...notifications]);
 
                                   try {
-                                    await supabase.from('notifications').insert({
+                                    const upgradePayload = {
                                       id: newNotif.id,
                                       title: newNotif.title,
                                       message: newNotif.message,
                                       type: newNotif.type,
                                       isRead: newNotif.isRead,
                                       timestamp: newNotif.timestamp
+                                    };
+                                    const { error: upgErr } = await supabase.from('notifications').insert({
+                                      ...upgradePayload,
+                                      user_email: PRIMARY_ADMIN_EMAIL
                                     });
+                                    if (upgErr && isMissingColumnError(upgErr)) {
+                                      await supabase.from('notifications').insert(upgradePayload);
+                                    }
                                   } catch (e) {
                                     console.error('Failed to sync upgrade notification:', e);
                                   }
@@ -2268,7 +2629,7 @@ export default function App() {
                           </div>
                         </div>
                       ) : (
-                        <Messages fetchWithAuth={fetchWithAuth} logs={logs} smtpSettings={smtpSettings} theme={theme} />
+                        <Messages fetchWithAuth={fetchWithAuth} logs={logs} smtpSettings={smtpSettings} theme={theme} userEmail={normalizedUserEmail} userRole={userRole} />
                       )
                     )}
 
@@ -2384,12 +2745,21 @@ export default function App() {
           theme={theme}
           toggleTheme={toggleTheme}
           onLogin={(role, email) => {
+            const cleanEmail = (email || '').trim().toLowerCase();
+            clearTransientUiStorage(role === 'admin');
+            setCampaigns([]);
+            setTemplates([]);
+            setLogs([]);
+            setValidationLogs([]);
+            setApiUsage([]);
+            setCampaignTags([]);
+            setNotifications([]);
             setIsAuthenticated(true);
             setUserRole(role as 'admin' | 'user');
-            setUserEmail(email || '');
+            setUserEmail(cleanEmail);
             localStorage.setItem('isAuthenticated', 'true');
             localStorage.setItem('userRole', role);
-            localStorage.setItem('userEmail', email || '');
+            localStorage.setItem('userEmail', cleanEmail);
             addToast(`Authentication Handshake Verified. Welcome back, ${role === 'admin' ? 'Admin' : 'User'}.`, 'success');
           }} 
         />

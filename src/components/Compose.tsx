@@ -302,10 +302,34 @@ export default function Compose({
 
   useEffect(() => {
     if (prefillBody) {
-      setBody(prev => prev + (prev ? '\n\n' : '') + prefillBody);
+      const subjectMatch = prefillBody.match(/^Subject:\s*(.+?)(?:\r?\n|$)/i);
+      const matchedTemplate = templates.find(t => t.id === selectedTemplateId);
+      const nextBody = subjectMatch
+        ? prefillBody.slice(subjectMatch[0].length).trim()
+        : prefillBody;
+
+      if (subjectMatch) {
+        const extractedSubject = subjectMatch[1].trim();
+        if (extractedSubject) {
+          setSubject(extractedSubject);
+        }
+      }
+
+      setBody(prev => {
+        const isUntouchedTemplate = matchedTemplate && prev.trim() === matchedTemplate.body.trim();
+        if (!prev.trim() || isUntouchedTemplate || Boolean(subjectMatch)) {
+          return nextBody;
+        }
+        return prev + (prev ? '\n\n' : '') + nextBody;
+      });
+
+      if (subjectMatch || (matchedTemplate && body.trim() === matchedTemplate.body.trim())) {
+        setSelectedTemplateId('custom');
+      }
+
       onClearPrefillBody?.();
     }
-  }, [prefillBody, onClearPrefillBody]);
+  }, [prefillBody, onClearPrefillBody, templates, selectedTemplateId]);
 
   const [isHumanizing, setIsHumanizing] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
@@ -424,6 +448,7 @@ export default function Compose({
       id: `camp-${Date.now()}`,
       name: campaignName.trim(),
       subject: subject.trim() || '(No Subject)',
+      body: body.trim(),
       templateId: selectedTemplateId || 'custom',
       status: 'draft',
       recipients: recipients,
@@ -483,6 +508,7 @@ export default function Compose({
       id: campaignId,
       name: campaignName.trim(),
       subject: subject.trim(),
+      body: body.trim(),
       templateId: selectedTemplateId || 'custom',
       status: scheduledDate ? 'draft' : 'sending',
       recipients: recipients,

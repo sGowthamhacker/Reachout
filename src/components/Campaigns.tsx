@@ -1028,10 +1028,11 @@ export default function Campaigns({
                       <div className="p-4 sm:p-6 pb-8 sm:pb-10">
                         {(() => {
                           const template = templates.find(t => t.id === viewingCampaign.templateId);
-                          return template ? (
+                          const displayBody = viewingCampaign.body?.trim() || template?.body;
+                          return displayBody ? (
                             <div 
                               className="prose prose-invert prose-sm max-w-none text-neutral-300 leading-relaxed whitespace-pre-wrap"
-                              dangerouslySetInnerHTML={{ __html: template.body }}
+                              dangerouslySetInnerHTML={{ __html: displayBody }}
                             />
                           ) : (
                             <p className="text-neutral-500 italic text-sm">Custom message or template no longer available.</p>

@@ -219,7 +219,7 @@ export default function Login({ onLogin, theme = 'dark', toggleTheme }: LoginPro
 
   const handleVerifyToken = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token) return;
+    if (!token || token.length !== 6) return;
 
     setIsLoading(true);
     setError(null);
@@ -243,12 +243,12 @@ export default function Login({ onLogin, theme = 'dark', toggleTheme }: LoginPro
       }
       
       if (res.ok && data.status === 'ok') {
-        addToast("Sign-in verification approved. Redirecting database...", "success");
+        addToast("Sign-in verification approved. Completing secure sequence...", "success");
         localStorage.setItem('isAuthenticated', 'true');
         setIsAuthenticating(true);
-        setTimeout(() => {
-          onLogin(data.role || 'user', email);
-        }, 1000);
+        // Let the OTPAnimationSequence call onLogin when it finishes
+        (window as any).__LOGIN_ROLE = data.role || 'user';
+        (window as any).__LOGIN_EMAIL = email;
       } else {
         const errorMsg = data?.error || 'Invalid verification code.';
         setError(errorMsg);
@@ -830,26 +830,18 @@ export default function Login({ onLogin, theme = 'dark', toggleTheme }: LoginPro
                     }`}>
                       Enter Verification Code
                     </label>
-                    <div className="relative group">
-                      <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500 group-focus-within:text-red-500 transition-colors">
-                        <KeyRound className="w-4 h-4" />
-                      </div>
-                      <input 
-                        type="text"
-                        maxLength={6}
-                        value={token}
-                        onChange={(e) => setToken(e.target.value.replace(/[^0-9]/g, ''))}
-                        placeholder="••••••"
-                        className={`w-full border focus:border-red-500/50 rounded-xl py-3 pl-11 pr-4 font-mono text-lg tracking-[10px] text-center focus:outline-none focus:ring-4 focus:ring-red-500/5 transition-all ${
-                          theme === 'light'
-                            ? 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-300'
-                            : 'bg-neutral-950/85 border-neutral-800 text-white placeholder:text-neutral-800'
-                        }`}
-                        required
-                        disabled={isLoading}
-                        autoFocus
-                      />
-                    </div>
+                    <OTPAnimationSequence
+                      token={token}
+                      setToken={setToken}
+                      isLoading={isLoading}
+                      theme={theme}
+                      isAuthenticating={isAuthenticating}
+                      onComplete={() => {
+                        const role = (window as any).__LOGIN_ROLE || 'user';
+                        const em = (window as any).__LOGIN_EMAIL || email;
+                        onLogin(role, em);
+                      }}
+                    />
                     {isSendingCode ? (
                       <p className="text-[10px] text-neutral-500 mt-2 text-center flex items-center justify-center gap-1.5">
                         <Loader2 className="w-3 h-3 animate-spin text-red-500" />
@@ -946,50 +938,153 @@ export default function Login({ onLogin, theme = 'dark', toggleTheme }: LoginPro
           <span className="flex items-center gap-1.5"><Bell className="w-3.5 h-3.5 text-yellow-500 bell-shake" /> <span className="shimmer-text font-bold">UPDATED VERSION RUNNING</span></span>
         </div>
       </motion.div>
-
-      {/* Instant Seamless Transitions Overlay */}
-      <AnimatePresence>
-        {isAuthenticating && (
-          <motion.div
-            key="login-transition-overlay"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.4, ease: 'easeInOut' }}
-            className={`fixed inset-0 z-[10000] flex flex-col items-center justify-center gap-4 ${
-              theme === 'light' ? 'bg-white text-slate-800' : 'bg-[#0a0a0a] text-white'
-            }`}
-          >
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ delay: 0.05, duration: 0.25 }}
-              className="flex flex-col items-center gap-3 text-center"
-            >
-              <div className="relative w-10 h-10">
-                <span className={`absolute inset-0 rounded-full border-2 ${
-                  theme === 'light' ? 'border-slate-200' : 'border-neutral-800'
-                }`} />
-                <motion.span
-                  className="absolute inset-0 rounded-full border-2 border-t-red-500 border-l-transparent border-r-transparent border-b-transparent"
-                  animate={{ rotate: 360 }}
-                  transition={{ repeat: Infinity, duration: 0.8, ease: 'linear' }}
-                />
-              </div>
-              <p className={`text-xs font-semibold font-mono tracking-wider uppercase mt-2 ${
-                theme === 'light' ? 'text-slate-600' : 'text-neutral-300'
-              }`}>
-                Establishing secure channel...
-              </p>
-              <p className={`text-[10px] font-medium font-sans ${
-                theme === 'light' ? 'text-slate-400' : 'text-neutral-500'
-              }`}>
-                Handshake verified. Welcome back.
-              </p>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
+}
+
+const OTPAnimationSequence = ({
+  token,
+  setToken,
+  isLoading,
+  theme,
+  isAuthenticating,
+  onComplete
+}: {
+  token: string;
+  setToken: (t: string) => void;
+  isLoading: boolean;
+  theme: 'light' | 'dark';
+  isAuthenticating: boolean;
+  onComplete?: () => void;
+}) => {
+  const [animState, setAnimState] = useState<'idle' | 'verify' | 'chain_swift' | 'fusion' | 'done'>('idle');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (isAuthenticating) {
+      setAnimState('verify');
+      const t1 = setTimeout(() => setAnimState('chain_swift'), 1200);
+      const t2 = setTimeout(() => setAnimState('fusion'), 2800);
+      const t3 = setTimeout(() => {
+        setAnimState('done');
+        onComplete?.();
+      }, 4200);
+      return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); };
+    } else {
+      setAnimState('idle');
+    }
+  }, [isAuthenticating, onComplete]);
+
+  const digits = token.padEnd(6, ' ').split('');
+  const baseBorderColor = theme === 'light' ? '#e2e8f0' : '#262626';
+  const baseBg = theme === 'light' ? '#f8fafc' : '#07070a';
+  const baseTextColor = theme === 'light' ? '#0f172a' : '#ffffff';
+
+  return (
+    <div className="relative w-full h-[240px] flex items-center justify-center overflow-hidden rounded-xl border border-transparent">
+      {/* Hidden input */}
+      <input
+        ref={inputRef}
+        type="text"
+        maxLength={6}
+        value={token}
+        onChange={(e) => setToken(e.target.value.replace(/[^0-9]/g, ''))}
+        disabled={isLoading || isAuthenticating}
+        className="absolute inset-0 opacity-0 cursor-text w-full h-full z-20"
+        autoFocus
+      />
+
+      <motion.div 
+        className="relative grid place-items-center place-content-center"
+        style={{ 
+          width: 340, 
+          height: 240,
+          gridTemplateColumns: (animState === 'idle' || animState === 'verify') ? "repeat(6, 44px)" : (animState === 'chain_swift' ? "repeat(3, 44px)" : "repeat(1, 80px)"),
+          gridTemplateRows: (animState === 'idle' || animState === 'verify') ? "repeat(1, 56px)" : (animState === 'chain_swift' ? "repeat(2, 56px)" : "repeat(1, 80px)"),
+          gap: (animState === 'fusion' || animState === 'done') ? "0px" : "12px",
+        }}
+      >
+        {/* Connecting circuit line (visible during verify) */}
+        <AnimatePresence>
+          {animState === 'verify' && (
+             <motion.div
+               initial={{ scaleX: 0, opacity: 0 }}
+               animate={{ scaleX: 1, opacity: 1 }}
+               exit={{ opacity: 0 }}
+               transition={{ scaleX: { duration: 0.8, ease: "linear" }, opacity: { duration: 0.2 } }}
+               className="absolute w-[324px] h-[2px] bg-[#00FF66] shadow-[0_0_12px_#00FF66] z-0 pointer-events-none origin-left"
+             />
+          )}
+        </AnimatePresence>
+
+        {/* 6 Boxes */}
+        {[0, 1, 2, 3, 4, 5].map((i) => {
+          const isGlow = animState === 'verify' || animState === 'chain_swift';
+          const glowDelay = animState === 'verify' ? i * 0.15 : 0; 
+          
+          const isMerged = (animState === 'fusion' || animState === 'done') && i === 0;
+          const isHidden = (animState === 'fusion' || animState === 'done') && i !== 0;
+
+          return (
+            <motion.div
+               layout
+               key={i}
+               initial={false}
+               animate={{ 
+                 scale: isHidden ? 0 : 1,
+                 opacity: isHidden ? 0 : 1,
+                 borderColor: isMerged ? '#00FF66' : (isGlow ? '#00FF66' : baseBorderColor),
+                 backgroundColor: isMerged ? '#00FF66' : baseBg,
+                 boxShadow: isMerged ? '0px 0px 24px rgba(0,255,102,0.6)' : (isGlow ? '0px 0px 12px rgba(0,255,102,0.4)' : '0px 0px 0px transparent'),
+                 color: isMerged ? '#000000' : baseTextColor,
+                 borderRadius: isMerged ? 40 : 12
+               }}
+               transition={{ 
+                 layout: animState === 'chain_swift' ? { type: "spring", damping: 15, stiffness: 150, delay: i * 0.05 } : { duration: 0.6, ease: [0.16, 1, 0.3, 1] },
+                 scale: { duration: 0.4 },
+                 opacity: { duration: 0.2 },
+                 borderColor: { delay: animState === 'verify' ? glowDelay : 0, duration: 0.4 },
+                 boxShadow: { delay: animState === 'verify' ? glowDelay : 0, duration: 0.4 },
+                 backgroundColor: { duration: 0.4 },
+                 color: { duration: 0.2 },
+                 borderRadius: { duration: 0.5 }
+               }}
+               className="relative flex items-center justify-center text-2xl font-mono font-black border z-10 overflow-hidden shadow-xl"
+               style={{
+                 width: '100%',
+                 height: '100%',
+                 gridColumn: isHidden || isMerged ? 1 : 'auto',
+                 gridRow: isHidden || isMerged ? 1 : 'auto',
+                 zIndex: isMerged ? 20 : 10
+               }}
+            >
+               {isMerged ? (
+                 <motion.svg
+                   viewBox="0 0 24 24"
+                   className="w-10 h-10 text-black"
+                   initial={{ opacity: 0, scale: 0.5 }}
+                   animate={{ opacity: 1, scale: 1 }}
+                   transition={{ delay: 0.3, duration: 0.4, type: "spring" }}
+                 >
+                   <motion.path
+                     d="M20 6L9 17L4 12"
+                     fill="none"
+                     stroke="currentColor"
+                     strokeWidth="3"
+                     strokeLinecap="round"
+                     strokeLinejoin="round"
+                     initial={{ pathLength: 0 }}
+                     animate={{ pathLength: 1 }}
+                     transition={{ delay: 0.4, duration: 0.5, ease: "easeOut" }}
+                   />
+                 </motion.svg>
+               ) : (
+                 <span className="opacity-90">{digits[i]}</span>
+               )}
+            </motion.div>
+          );
+        })}
+      </motion.div>
+    </div>
+  )
 }

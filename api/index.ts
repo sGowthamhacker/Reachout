@@ -38,6 +38,21 @@ const supabase = createClient(supabaseUrl, supabaseAnonKey);
 const ALLOWED_EMAILS = (process.env.ALLOWED_EMAIL || "bugtest999ktest2@gmail.com,ragow49@gmail.com")
   .split(",")
   .map(e => e.trim().toLowerCase());
+const PRIMARY_ADMIN_EMAIL = ALLOWED_EMAILS[0] || "bugtest999ktest2@gmail.com";
+
+function isMissingColumnError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || "");
+  const msg = String(err.message || err.details || "").toLowerCase();
+  return code === "42703" || code === "PGRST204" || msg.includes("column") || msg.includes("schema cache");
+}
+
+function isMissingTableError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || "");
+  const msg = String(err.message || err.details || "").toLowerCase();
+  return code === "42P01" || code === "PGRST205" || msg.includes("does not exist") || msg.includes("could not find the table");
+}
 
 async function isAllowedEmail(email: string) {
   if (!email) return false;
@@ -91,50 +106,174 @@ async function requireAuth(req: Request, res: Response, next: NextFunction) {
   }
 }
 
-// SMTP HELPERS (Migrated to Supabase)
-async function getSMTPSettings(role?: string, email?: string) {
-  let query = supabase.from("smtp_settings").select("*");
-  if (role === 'user' && email) {
-    query = query.eq("id", email);
+async function getAddedUsersSet(): Promise<Set<string>> {
+  try {
+    const { data } = await supabase.from("allowed_emails").select("email");
+    const added = new Set<string>();
+    (data || []).forEach((row: any) => {
+      const e = String(row.email || "").trim().toLowerCase();
+      if (e && !ALLOWED_EMAILS.includes(e)) {
+        added.add(e);
+      }
+    });
+    return added;
+  } catch {
+    return new Set<string>();
   }
-  const { data, error } = await query;
-  return data || [];
 }
 
-async function getLogs() {
+function isAddedUserEmail(candidate: unknown, addedSet: Set<string>): boolean {
+  if (!candidate) return false;
+  const normalized = String(candidate).trim().toLowerCase();
+  if (!normalized || normalized === "unknown") return false;
+  if (addedSet.has(normalized)) return true;
+  return false;
+}
+
+// SMTP HELPERS (Admin uses smtp_settings; Added Users use dedicated user_smtp_settings)
+async function getSMTPSettings(role?: string, email?: string) {
+  const userEmail = (email || "").trim().toLowerCase();
+  if (!userEmail) return [];
+
+  if (role === "user") {
+    const { data, error } = await supabase
+      .from("user_smtp_settings")
+      .select("*")
+      .eq("user_email", userEmail);
+    if (error) {
+      if (!isMissingTableError(error)) {
+        console.warn("Error loading user_smtp_settings:", error.message);
+      }
+      return [];
+    }
+    return data || [];
+  }
+
+  const addedSet = await getAddedUsersSet();
+  const { data, error } = await supabase.from("smtp_settings").select("*");
+  if (error || !data) return [];
+  return data.filter((row: any) => {
+    const rowOwner = row.user_email ? String(row.user_email).trim().toLowerCase() : null;
+    const rowId = String(row.id || "").trim().toLowerCase();
+    if (isAddedUserEmail(rowOwner, addedSet) || isAddedUserEmail(rowId, addedSet)) return false;
+    if (rowOwner && rowOwner.includes("@") && !ALLOWED_EMAILS.includes(rowOwner)) return false;
+    if (!rowOwner && rowId.includes("@") && !ALLOWED_EMAILS.includes(rowId)) return false;
+    return true;
+  });
+}
+
+async function getLogs(email?: string, role?: string) {
+  const userEmail = (email || "").trim().toLowerCase();
+  if (!userEmail) return [];
+
+  if (role === "admin") {
+    const addedSet = await getAddedUsersSet();
+    const { data, error } = await supabase
+      .from("logs")
+      .select("*")
+      .not("subject", "eq", "Profile Update")
+      .not("subject", "eq", "Handshake Verification")
+      .order("timestamp", { ascending: false })
+      .limit(100);
+    if (error || !data) return [];
+    return data.filter((row: any) => !isAddedUserEmail(row.user_email, addedSet) && !isAddedUserEmail(row.sender, addedSet)).slice(0, 50);
+  }
+
   const { data, error } = await supabase
-    .from("logs")
+    .from("user_logs")
     .select("*")
     .not("subject", "eq", "Profile Update")
     .not("subject", "eq", "Handshake Verification")
+    .eq("user_email", userEmail)
     .order("timestamp", { ascending: false })
     .limit(50);
+  if (error) {
+    if (!isMissingTableError(error)) {
+      console.warn("Error loading user_logs:", error.message);
+    }
+    return [];
+  }
   return data || [];
 }
 
 async function getAuditLogs(role?: string, email?: string) {
-  let query = supabase.from("logs").select("*");
-  if (role === 'user' && email) {
-    query = query.eq("recipient", email);
-  } else {
-    query = query.or("subject.eq.Profile Update,subject.eq.Handshake Verification,recipient.eq.System,campaignName.eq.SMTP Test");
+  const userEmail = (email || "").trim().toLowerCase();
+  if (!userEmail) return [];
+
+  if (role === "user") {
+    const { data, error } = await supabase
+      .from("user_logs")
+      .select("*")
+      .eq("user_email", userEmail)
+      .or("subject.eq.Profile Update,subject.eq.Handshake Verification,recipient.eq.System,campaignName.eq.SMTP Test")
+      .order("timestamp", { ascending: false })
+      .limit(50);
+    if (error) {
+      if (!isMissingTableError(error)) {
+        console.warn("Error loading user audit logs:", error.message);
+      }
+      return [];
+    }
+    return data || [];
   }
-  const { data, error } = await query
+
+  const addedSet = await getAddedUsersSet();
+  const { data, error } = await supabase
+    .from("logs")
+    .select("*")
+    .or("subject.eq.Profile Update,subject.eq.Handshake Verification,recipient.eq.System,campaignName.eq.SMTP Test")
     .order("timestamp", { ascending: false })
-    .limit(50);
-  return data || [];
+    .limit(100);
+
+  if (error || !data) return [];
+  return data
+    .filter((row: any) => {
+      const owner = row.user_email ? String(row.user_email).trim().toLowerCase() : null;
+      const sender = row.sender ? String(row.sender).trim().toLowerCase() : null;
+      const recipient = row.recipient ? String(row.recipient).trim().toLowerCase() : null;
+      if (isAddedUserEmail(owner, addedSet) || isAddedUserEmail(sender, addedSet)) return false;
+      if (recipient && recipient.includes("@") && isAddedUserEmail(recipient, addedSet)) return false;
+      return true;
+    })
+    .slice(0, 50);
 }
 
-async function getCampaignTags() {
+async function getCampaignTags(email: string, role?: string) {
+  const userEmail = (email || "").trim().toLowerCase();
+  if (!userEmail) return [];
+
+  if (role === "admin") {
+    const addedSet = await getAddedUsersSet();
+    const { data, error } = await supabase
+      .from("campaign_tags")
+      .select("*")
+      .order("name", { ascending: true });
+    if (error || !data) return [];
+    return data
+      .filter((t: any) => !isAddedUserEmail(t.user_email, addedSet))
+      .map((t: any) => t.name);
+  }
+
   const { data, error } = await supabase
-    .from("campaign_tags")
+    .from("user_campaign_tags")
     .select("*")
+    .eq("user_email", userEmail)
     .order("name", { ascending: true });
-  
-  if (error || !data) {
+  if (error) {
     return [];
   }
-  return data.map((t: any) => t.name);
+
+  if (data && data.length === 0) {
+    const defaults = ['Product', 'Newsletter', 'Lifecycle', 'Win-back', 'Metric Campaign'];
+    const { error: seedErr } = await supabase
+      .from("user_campaign_tags")
+      .insert(defaults.map(name => ({ name, user_email: userEmail })));
+    if (!seedErr) {
+      return defaults;
+    }
+  }
+
+  return (data || []).map((t: any) => t.name);
 }
 
 // Get SMTP DB Profiles & Handshake history
@@ -148,10 +287,10 @@ app.get("/api/smtp-config", requireAuth, async (req, res) => {
   }
 });
 
-// Campaign Tags Management
+// Campaign Tags Management (Admin uses campaign_tags; Added Users use user_campaign_tags)
 app.get("/api/campaign-tags", requireAuth, async (req, res) => {
   try {
-    const tags = await getCampaignTags();
+    const tags = await getCampaignTags(res.locals.email, res.locals.role);
     res.json({ status: "ok", tags });
   } catch (err: any) {
     res.status(500).json({ status: "error", error: err.message });
@@ -160,41 +299,84 @@ app.get("/api/campaign-tags", requireAuth, async (req, res) => {
 
 app.post("/api/campaign-tags", requireAuth, async (req, res) => {
   const { name, oldName } = req.body;
-  if (!name) return res.status(400).json({ status: "error", error: "Tag name is required" });
+  const userEmail = res.locals.email;
+  const isAdmin = res.locals.role === "admin";
+  if (!name || !String(name).trim()) {
+    return res.status(400).json({ status: "error", error: "Tag name is required" });
+  }
+  const cleanName = String(name).trim();
+  const campaignsTable = isAdmin ? "campaigns" : "user_campaigns";
+  const tagsTable = isAdmin ? "campaign_tags" : "user_campaign_tags";
+  const adminFilter = `user_email.is.null,user_email.in.(${ALLOWED_EMAILS.join(",")})`;
 
   try {
     if (oldName) {
-      // 1. Rename children first to avoid potential FK constraint friction on some PG configs
-      const { error: eCampaigns } = await supabase.from("campaigns").update({ tag: name }).eq("tag", oldName);
-      if (eCampaigns) {
-          console.warn("Cascade update to campaigns failed or not needed:", eCampaigns);
+      const cleanOldName = String(oldName).trim();
+      let campUpdate = supabase.from(campaignsTable).update({ tag: cleanName }).eq("tag", cleanOldName);
+      campUpdate = isAdmin ? campUpdate.or(adminFilter) : campUpdate.eq("user_email", userEmail);
+      const { error: eCampaigns } = await campUpdate;
+      if (eCampaigns && isMissingColumnError(eCampaigns) && isAdmin) {
+        await supabase.from("campaigns").update({ tag: cleanName }).eq("tag", cleanOldName);
+      } else if (eCampaigns && !isMissingTableError(eCampaigns)) {
+        console.warn("Cascade update to campaigns failed or not needed:", eCampaigns);
       }
 
-      // 2. Rename parent Tag
-      const { error: eTag } = await supabase.from("campaign_tags").update({ name }).eq("name", oldName);
-      if (eTag) throw eTag;
+      let tagUpdate = supabase.from(tagsTable).update({ name: cleanName }).eq("name", cleanOldName);
+      tagUpdate = isAdmin ? tagUpdate.or(adminFilter) : tagUpdate.eq("user_email", userEmail);
+      const { error: eTag } = await tagUpdate;
+      if (eTag && isMissingColumnError(eTag) && isAdmin) {
+        const fb = await supabase.from("campaign_tags").update({ name: cleanName }).eq("name", cleanOldName);
+        if (fb.error) throw fb.error;
+      } else if (eTag) {
+        throw eTag;
+      }
     } else {
-      // Add
-      await supabase.from("campaign_tags").insert({ name });
+      const { error: insertErr } = await supabase
+        .from(tagsTable)
+        .insert({ name: cleanName, user_email: userEmail });
+      if (insertErr && isMissingColumnError(insertErr) && isAdmin) {
+        const fb = await supabase.from("campaign_tags").insert({ name: cleanName });
+        if (fb.error) throw fb.error;
+      } else if (insertErr) {
+        throw insertErr;
+      }
     }
-    const tags = await getCampaignTags();
+    const tags = await getCampaignTags(userEmail, res.locals.role);
     res.json({ status: "ok", tags });
   } catch (err: any) {
+    if (isMissingTableError(err)) {
+      return res.status(400).json({ status: "error", error: "User workspace tables are not initialized in Supabase. Please run added_users_tables.sql." });
+    }
     res.status(500).json({ status: "error", error: err.message });
   }
 });
 
 app.delete("/api/campaign-tags/:name", requireAuth, async (req, res) => {
   const { name } = req.params;
+  const userEmail = res.locals.email;
+  const isAdmin = res.locals.role === "admin";
+  const campaignsTable = isAdmin ? "campaigns" : "user_campaigns";
+  const tagsTable = isAdmin ? "campaign_tags" : "user_campaign_tags";
+  const adminFilter = `user_email.is.null,user_email.in.(${ALLOWED_EMAILS.join(",")})`;
   try {
-    // 1. Unlink campaigns in DB to avoid FK errors
-    await supabase.from("campaigns").update({ tag: null }).eq("tag", name);
+    let campUnlink = supabase.from(campaignsTable).update({ tag: null }).eq("tag", name);
+    campUnlink = isAdmin ? campUnlink.or(adminFilter) : campUnlink.eq("user_email", userEmail);
+    const { error: cErr } = await campUnlink;
+    if (cErr && isMissingColumnError(cErr) && isAdmin) {
+      await supabase.from("campaigns").update({ tag: null }).eq("tag", name);
+    }
 
-    // 2. Delete tag
-    const { error } = await supabase.from("campaign_tags").delete().eq("name", name);
-    if (error) throw error;
+    let tagDelete = supabase.from(tagsTable).delete().eq("name", name);
+    tagDelete = isAdmin ? tagDelete.or(adminFilter) : tagDelete.eq("user_email", userEmail);
+    const { error } = await tagDelete;
+    if (error && isMissingColumnError(error) && isAdmin) {
+      const fb = await supabase.from("campaign_tags").delete().eq("name", name);
+      if (fb.error) throw fb.error;
+    } else if (error) {
+      throw error;
+    }
 
-    const tags = await getCampaignTags();
+    const tags = await getCampaignTags(userEmail, res.locals.role);
     res.json({ status: "ok", tags });
   } catch (err: any) {
     res.status(500).json({ status: "error", error: err.message });
@@ -202,18 +384,45 @@ app.delete("/api/campaign-tags/:name", requireAuth, async (req, res) => {
 });
 
 app.post("/api/campaign-tags/wipe", requireAuth, async (req, res) => {
+  const userEmail = res.locals.email;
+  const isAdmin = res.locals.role === "admin";
+  const adminFilter = `user_email.is.null,user_email.in.(${ALLOWED_EMAILS.join(",")})`;
   try {
-    // 1. Wipe Send Logs
-    const { error: e1 } = await supabase.from("logs").delete().not("id", "is", null);
-    if (e1) console.warn("Logs wipe error (silent):", e1);
-    
-    // 2. Wipe Campaigns
-    const { error: e2 } = await supabase.from("campaigns").delete().not("id", "is", null);
-    if (e2) throw e2;
+    if (isAdmin) {
+      const addedSet = await getAddedUsersSet();
+      const { data: logsRows } = await supabase.from("logs").select("*");
+      const adminLogIds = (logsRows || [])
+        .filter((r: any) => !isAddedUserEmail(r.user_email, addedSet) && !isAddedUserEmail(r.sender, addedSet))
+        .map((r: any) => r.id);
+      if (adminLogIds.length > 0) {
+        await supabase.from("logs").delete().in("id", adminLogIds);
+      }
 
-    // 3. Wipe All Tags
-    const { error: e3 } = await supabase.from("campaign_tags").delete().not("id", "is", null);
-    if (e3) throw e3;
+      const { error: e2 } = await supabase.from("campaigns").delete().or(adminFilter);
+      if (e2 && isMissingColumnError(e2)) {
+        const fb = await supabase.from("campaigns").delete().neq("id", "_");
+        if (fb.error) throw fb.error;
+      } else if (e2) {
+        throw e2;
+      }
+
+      const { error: e3 } = await supabase.from("campaign_tags").delete().or(adminFilter);
+      if (e3 && isMissingColumnError(e3)) {
+        const fb = await supabase.from("campaign_tags").delete().neq("name", "_");
+        if (fb.error) throw fb.error;
+      } else if (e3) {
+        throw e3;
+      }
+    } else {
+      const { error: e1 } = await supabase.from("user_logs").delete().eq("user_email", userEmail);
+      if (e1 && !isMissingTableError(e1)) throw e1;
+
+      const { error: e2 } = await supabase.from("user_campaigns").delete().eq("user_email", userEmail);
+      if (e2 && !isMissingTableError(e2)) throw e2;
+
+      const { error: e3 } = await supabase.from("user_campaign_tags").delete().eq("user_email", userEmail);
+      if (e3 && !isMissingTableError(e3)) throw e3;
+    }
 
     res.json({ status: "ok", tags: [] });
   } catch (err: any) {
@@ -223,17 +432,32 @@ app.post("/api/campaign-tags/wipe", requireAuth, async (req, res) => {
 });
 
 app.post("/api/campaign-tags/reset", requireAuth, async (req, res) => {
+  const userEmail = res.locals.email;
+  const isAdmin = res.locals.role === "admin";
+  const tagsTable = isAdmin ? "campaign_tags" : "user_campaign_tags";
+  const adminFilter = `user_email.is.null,user_email.in.(${ALLOWED_EMAILS.join(",")})`;
   try {
-    // Wipe all tags first
-    const { error: e1 } = await supabase.from("campaign_tags").delete().not("id", "is", null);
-    if (e1) throw e1;
-    
-    // Seed defaults
+    let tagDel = supabase.from(tagsTable).delete();
+    tagDel = isAdmin ? tagDel.or(adminFilter) : tagDel.eq("user_email", userEmail);
+    const { error: e1 } = await tagDel;
+    if (e1 && isMissingColumnError(e1) && isAdmin) {
+      await supabase.from("campaign_tags").delete().neq("name", "_");
+    } else if (e1) {
+      throw e1;
+    }
+
     const defaults = ['Product', 'Newsletter', 'Lifecycle', 'Win-back', 'Metric Campaign'];
-    const { error: e2 } = await supabase.from("campaign_tags").insert(defaults.map(name => ({ name })));
-    if (e2) throw e2;
-    
-    const tags = await getCampaignTags();
+    const { error: e2 } = await supabase
+      .from(tagsTable)
+      .insert(defaults.map(name => ({ name, user_email: userEmail })));
+    if (e2 && isMissingColumnError(e2) && isAdmin) {
+      const fb = await supabase.from("campaign_tags").insert(defaults.map(name => ({ name })));
+      if (fb.error) throw fb.error;
+    } else if (e2) {
+      throw e2;
+    }
+
+    const tags = await getCampaignTags(userEmail, res.locals.role);
     res.json({ status: "ok", tags });
   } catch (err: any) {
     res.status(500).json({ status: "error", error: err.message });
@@ -257,8 +481,25 @@ app.post("/api/smtp-config", requireAuth, async (req, res) => {
   }
 
   try {
-    const profileId = res.locals.role === 'user' ? res.locals.email : (id || "profile-" + Date.now());
-    const payload = {
+    const userEmail = res.locals.email;
+    const isAdmin = res.locals.role === 'admin';
+    const smtpTable = isAdmin ? "smtp_settings" : "user_smtp_settings";
+    const logsTable = isAdmin ? "logs" : "user_logs";
+    const profileId = isAdmin ? (id || ("profile-" + Date.now())) : userEmail;
+
+    if (!isAdmin && id && id !== userEmail) {
+      return res.status(403).json({ status: "error", error: "Unauthorized to update this profile" });
+    }
+
+    if (id && isAdmin) {
+      const ownedProfiles = await getSMTPSettings(res.locals.role, userEmail);
+      const { data: existingTarget } = await supabase.from("smtp_settings").select("id").eq("id", id).maybeSingle();
+      if (existingTarget && !ownedProfiles.some((p: any) => p.id === id)) {
+        return res.status(403).json({ status: "error", error: "Unauthorized to modify another user's SMTP profile" });
+      }
+    }
+
+    const basePayload = {
       id: profileId,
       gmailAddress: gmailAddress.trim(),
       appPassword: appPassword ? appPassword.trim() : null,
@@ -268,75 +509,120 @@ app.post("/api/smtp-config", requireAuth, async (req, res) => {
       port: port ? parseInt(port) : 587
     };
 
-    if (res.locals.role === 'user' && id && id !== res.locals.email) {
-      return res.status(403).json({ status: "error", error: "Unauthorized to update this profile" });
+    let { error } = await supabase
+      .from(smtpTable)
+      .upsert({ ...basePayload, user_email: userEmail }, { onConflict: 'id' });
+
+    if (error && isMissingColumnError(error) && isAdmin) {
+      const fb = await supabase.from("smtp_settings").upsert(basePayload, { onConflict: 'id' });
+      error = fb.error;
     }
 
-    const { error } = await supabase
-      .from("smtp_settings")
-      .upsert(payload, { onConflict: 'id' });
+    if (error) {
+      if (isMissingTableError(error)) {
+        return res.status(400).json({
+          status: "error",
+          error: "Dedicated user workspace tables are not created yet in Supabase. Please execute added_users_tables.sql in the Supabase SQL Editor."
+        });
+      }
+      throw error;
+    }
 
-    if (error) throw error;
+    // Log activity scoped to current user
+    const baseAudit = {
+      id: "log-" + Date.now(),
+      recipient: isAdmin ? "System" : userEmail,
+      subject: "Profile Update",
+      campaignName: senderName,
+      status: "Success",
+      timestamp: new Date().toISOString(),
+      sender: userEmail
+    };
+    const { error: logErr } = await supabase.from(logsTable).insert({ ...baseAudit, user_email: userEmail });
+    if (logErr && isMissingColumnError(logErr) && isAdmin) {
+      await supabase.from("logs").insert(baseAudit);
+    }
 
-    // Log activity
-    await supabase.from("logs").insert({
-        id: "log-" + Date.now(),
-        recipient: res.locals.role === 'user' ? res.locals.email : "System",
-        subject: "Profile Update",
-        campaignName: senderName,
-        status: "Success",
-        timestamp: new Date().toISOString()
-    });
-
-    const profiles = await getSMTPSettings(res.locals.role, res.locals.email);
-    const auditLogs = await getAuditLogs(res.locals.role, res.locals.email);
+    const profiles = await getSMTPSettings(res.locals.role, userEmail);
+    const auditLogs = await getAuditLogs(res.locals.role, userEmail);
     res.json({ status: "ok", profiles, logs: auditLogs });
   } catch (err: any) {
     res.status(500).json({ status: "error", error: err.message });
   }
 });
 
-// Delete an SMTP Profile
+// Delete an SMTP Profile (scoped to owner)
 app.delete("/api/smtp-config/:id", requireAuth, async (req, res) => {
   const { id } = req.params;
-  
-  if (res.locals.role === 'user' && id !== res.locals.email) {
+  const userEmail = res.locals.email;
+  const isAdmin = res.locals.role === "admin";
+  const smtpTable = isAdmin ? "smtp_settings" : "user_smtp_settings";
+
+  if (!isAdmin && id !== userEmail) {
     return res.status(403).json({ status: "error", error: "Unauthorized" });
   }
-  
+
   try {
-    await supabase.from("smtp_settings").delete().eq("id", id);
-    const profiles = await getSMTPSettings(res.locals.role, res.locals.email);
-    const auditLogs = await getAuditLogs(res.locals.role, res.locals.email);
+    const ownedProfiles = await getSMTPSettings(res.locals.role, userEmail);
+    if (!ownedProfiles.some((p: any) => p.id === id)) {
+      return res.status(403).json({ status: "error", error: "Unauthorized to delete this profile" });
+    }
+
+    let delQuery = supabase.from(smtpTable).delete().eq("id", id);
+    if (!isAdmin) {
+      delQuery = delQuery.eq("user_email", userEmail);
+    }
+    await delQuery;
+
+    const profiles = await getSMTPSettings(res.locals.role, userEmail);
+    const auditLogs = await getAuditLogs(res.locals.role, userEmail);
     res.json({ status: "ok", profiles, logs: auditLogs });
   } catch (err: any) {
     res.status(500).json({ status: "error", error: err.message });
   }
 });
 
-// Clear all verification/audit logs (technical only)
+// Clear current user's verification/audit logs
 app.delete("/api/smtp-logs", requireAuth, async (req, res) => {
+  const userEmail = res.locals.email;
+  const isAdmin = res.locals.role === "admin";
+  const logsTable = isAdmin ? "logs" : "user_logs";
   try {
-    const { error } = await supabase
-      .from("logs")
-      .delete()
-      .or("subject.eq.Profile Update,subject.eq.Handshake Verification,recipient.eq.System,campaignName.eq.SMTP Test");
+    const auditRows = await getAuditLogs(res.locals.role, userEmail);
+    const ids = auditRows.map((r: any) => r.id).filter(Boolean);
+    if (ids.length > 0) {
+      let delQuery = supabase.from(logsTable).delete().in("id", ids);
+      if (!isAdmin) {
+        delQuery = delQuery.eq("user_email", userEmail);
+      }
+      const { error } = await delQuery;
+      if (error) throw error;
+    }
 
-    if (error) throw error;
-
-    const profiles = await getSMTPSettings(res.locals.role, res.locals.email);
+    const profiles = await getSMTPSettings(res.locals.role, userEmail);
     res.json({ status: "ok", profiles, logs: [] });
   } catch (err: any) {
     res.status(500).json({ status: "error", error: err.message });
   }
 });
 
-// Delete a single log
+// Delete a single log (owned by current user)
 app.delete("/api/smtp-logs/:id", requireAuth, async (req, res) => {
   const { id } = req.params;
+  const userEmail = res.locals.email;
+  const isAdmin = res.locals.role === "admin";
   try {
-    await supabase.from("logs").delete().eq("id", id);
-    const logs = await getLogs();
+    if (isAdmin) {
+      const addedSet = await getAddedUsersSet();
+      const { data: targetRow } = await supabase.from("logs").select("*").eq("id", id).maybeSingle();
+      if (targetRow && (isAddedUserEmail(targetRow.user_email, addedSet) || isAddedUserEmail(targetRow.sender, addedSet))) {
+        return res.status(403).json({ status: "error", error: "Unauthorized to delete added user log" });
+      }
+      await supabase.from("logs").delete().eq("id", id);
+    } else {
+      await supabase.from("user_logs").delete().eq("id", id).eq("user_email", userEmail);
+    }
+    const logs = await getLogs(userEmail, res.locals.role);
     res.json({ status: "ok", logs });
   } catch (err: any) {
     res.status(500).json({ status: "error", error: err.message });
@@ -433,27 +719,46 @@ app.post("/api/verify-smtp", requireAuth, async (req, res) => {
       addLog(`SMTP REV: 235 2.7.0 Authentication authorized. Handshake success!`);
       addLog(`STATUS: Connection to ${host} fully synced and ready to transmit cold drafts.`);
 
-      // Log the successful run in Supabase!
+      // Log the successful run in Supabase scoped to current user's table
+      const userEmail = res.locals.email;
+      const isAdmin = res.locals.role === "admin";
+      const logsTable = isAdmin ? "logs" : "user_logs";
+      const smtpTable = isAdmin ? "smtp_settings" : "user_smtp_settings";
+
       const newLog = {
           id: "log-" + Date.now(),
           recipient: smtpUser,
           subject: "Handshake Verification",
           campaignName: "SMTP Test",
           status: "Success",
-          timestamp: new Date().toISOString()
+          timestamp: new Date().toISOString(),
+          sender: userEmail
       };
-      await supabase.from("logs").insert(newLog);
-      
-      // Update the profile in smtp_settings if it exists - SET IS VERIFIED TO TRUE
-      await supabase.from("smtp_settings")
-        .update({ 
-          lastVerified: new Date().toISOString(),
-          isVerified: true 
-        })
-        .eq("gmailAddress", smtpUser);
+      const { error: okLogErr } = await supabase.from(logsTable).insert({ ...newLog, user_email: userEmail });
+      if (okLogErr && isMissingColumnError(okLogErr) && isAdmin) {
+        await supabase.from("logs").insert(newLog);
+      }
 
-      const profiles = await getSMTPSettings(res.locals.role, res.locals.email);
-      const auditLogs = await getAuditLogs(res.locals.role, res.locals.email);
+      // Update only the current user's owned profile in their scoped SMTP table
+      const ownedProfiles = await getSMTPSettings(res.locals.role, userEmail);
+      const matchingOwnedIds = ownedProfiles
+        .filter((p: any) => String(p.gmailAddress || "").trim().toLowerCase() === smtpUser.trim().toLowerCase())
+        .map((p: any) => p.id);
+      if (matchingOwnedIds.length > 0) {
+        let updQuery = supabase.from(smtpTable)
+          .update({
+            lastVerified: new Date().toISOString(),
+            isVerified: true
+          })
+          .in("id", matchingOwnedIds);
+        if (!isAdmin) {
+          updQuery = updQuery.eq("user_email", userEmail);
+        }
+        await updQuery;
+      }
+
+      const profiles = await getSMTPSettings(res.locals.role, userEmail);
+      const auditLogs = await getAuditLogs(res.locals.role, userEmail);
 
       res.json({ 
         status: "ok", 
@@ -466,6 +771,11 @@ app.post("/api/verify-smtp", requireAuth, async (req, res) => {
       addLog(`SMTP REV: 535 5.7.8 Username and Password not accepted or connection timeout.`);
       addLog(`FAILURE: SMTP AUTHENTICATION FAILED.`);
 
+      const userEmail = res.locals.email;
+      const isAdmin = res.locals.role === "admin";
+      const logsTable = isAdmin ? "logs" : "user_logs";
+      const smtpTable = isAdmin ? "smtp_settings" : "user_smtp_settings";
+
       const newLog = {
           id: "log-" + Date.now(),
           recipient: smtpUser,
@@ -473,20 +783,33 @@ app.post("/api/verify-smtp", requireAuth, async (req, res) => {
           campaignName: "SMTP Test",
           status: "Failed",
           timestamp: new Date().toISOString(),
-          error: error.message
+          error: error.message,
+          sender: userEmail
       };
-      await supabase.from("logs").insert(newLog);
-      
-      // Update the profile in smtp_settings to show it failed verification
-      await supabase.from("smtp_settings")
-        .update({ 
-          isVerified: false,
-          lastVerified: new Date().toISOString()
-        })
-        .eq("gmailAddress", smtpUser);
+      const { error: errLogErr } = await supabase.from(logsTable).insert({ ...newLog, user_email: userEmail });
+      if (errLogErr && isMissingColumnError(errLogErr) && isAdmin) {
+        await supabase.from("logs").insert(newLog);
+      }
 
-      const profiles = await getSMTPSettings(res.locals.role, res.locals.email);
-      const auditLogs = await getAuditLogs(res.locals.role, res.locals.email);
+      const ownedProfiles = await getSMTPSettings(res.locals.role, userEmail);
+      const matchingOwnedIds = ownedProfiles
+        .filter((p: any) => String(p.gmailAddress || "").trim().toLowerCase() === smtpUser.trim().toLowerCase())
+        .map((p: any) => p.id);
+      if (matchingOwnedIds.length > 0) {
+        let updQuery = supabase.from(smtpTable)
+          .update({
+            isVerified: false,
+            lastVerified: new Date().toISOString()
+          })
+          .in("id", matchingOwnedIds);
+        if (!isAdmin) {
+          updQuery = updQuery.eq("user_email", userEmail);
+        }
+        await updQuery;
+      }
+
+      const profiles = await getSMTPSettings(res.locals.role, userEmail);
+      const auditLogs = await getAuditLogs(res.locals.role, userEmail);
 
       res.json({ 
         status: "auth_error", 
@@ -1196,12 +1519,17 @@ app.get("/api/messages/poll", requireAuth, async (req, res) => {
             // Remove any trailing commas or stray quotes
             cleanText = cleanText.replace(/,\s*$/, '').replace(/^["']|["']$/g, '').trim();
 
-            const notifId = `reply_${id}`;
+            const notifId = `reply_${res.locals.email}_${id}`;
+            const notifTable = res.locals.role === 'user' ? 'user_notifications' : 'notifications';
             try {
-              const { data: existing } = await supabase.from('notifications').select('id').eq('id', notifId).maybeSingle();
+              let existQ = supabase.from(notifTable).select('id').eq('id', notifId);
+              if (res.locals.role === 'user') {
+                existQ = existQ.eq('user_email', res.locals.email);
+              }
+              const { data: existing } = await existQ.maybeSingle();
               if (!existing) {
                 const companyName = emailContent.from?.value[0]?.name || emailContent.from?.value[0]?.address || 'Company';
-                await supabase.from('notifications').insert({
+                const notifPayload = {
                   id: notifId,
                   title: `${companyName} Replied`,
                   message: cleanText,
@@ -1209,7 +1537,11 @@ app.get("/api/messages/poll", requireAuth, async (req, res) => {
                   isRead: false,
                   "recipientEmail": primary.gmailAddress,
                   timestamp: emailContent.date?.toISOString() || new Date().toISOString()
-                });
+                };
+                const { error: nErr } = await supabase.from(notifTable).insert({ ...notifPayload, user_email: res.locals.email });
+                if (nErr && isMissingColumnError(nErr) && res.locals.role === 'admin') {
+                  await supabase.from('notifications').insert(notifPayload);
+                }
               }
             } catch (err) {
               console.error('Error inserting IMAP polling notification:', err);
@@ -1284,22 +1616,24 @@ app.post("/api/auth/request-token", async (req, res) => {
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString(); // 5 minutes
 
     // 2. Clear old tokens for this email
-    await supabase.from("auth_tokens").delete().eq("email", email);
+    await supabase.from("auth_tokens").delete().eq("email", emailStr);
 
     // 3. Save to Supabase
     const { error: dbError } = await supabase.from("auth_tokens").insert({
-      email,
+      email: emailStr,
       token,
       expiresAt,
     });
 
     if (dbError) throw dbError;
 
-    // 4. Send the token via SMTP using the primary settings if available
+    // 4. Send the token via SMTP using the system primary settings if available
     const { data: profiles } = await supabase.from("smtp_settings").select("*");
-    const primary = profiles?.find((p: any) => p.id === "primary") || (profiles && profiles.length > 0 ? profiles[0] : null);
+    const primary = profiles?.find((p: any) => p.id === "primary")
+      || profiles?.find((p: any) => ALLOWED_EMAILS.includes(String(p.user_email || p.id || "").toLowerCase()) && p.appPassword)
+      || (profiles && profiles.length > 0 ? profiles[0] : null);
 
-    console.log(`Sending token ${token} to ${email}`);
+    console.log(`Sending token ${token} to ${emailStr}`);
 
     if (!primary || !primary.appPassword) {
       return res.status(500).json({ 
@@ -1499,7 +1833,7 @@ app.post("/api/auth/verify-token", async (req, res) => {
     const { data: tokenData, error: dbError } = await supabase
       .from("auth_tokens")
       .select("*")
-      .eq("email", email)
+      .eq("email", emailStr)
       .eq("token", token)
       .eq("isUsed", false)
       .gt("expiresAt", new Date().toISOString())
@@ -1519,7 +1853,7 @@ app.post("/api/auth/verify-token", async (req, res) => {
     const expiresAt = new Date(Date.now() + duration).toISOString();
     const { data: session, error: sessionError } = await supabase
       .from("sessions")
-      .insert({ email, expiresAt })
+      .insert({ email: emailStr, expiresAt })
       .select()
       .single();
 
@@ -1534,7 +1868,7 @@ app.post("/api/auth/verify-token", async (req, res) => {
       maxAge: duration
     });
 
-    const role = ALLOWED_EMAILS.includes(email.toLowerCase()) ? "admin" : "user";
+    const role = ALLOWED_EMAILS.includes(emailStr) ? "admin" : "user";
 
     res.json({ status: "ok", message: "Authenticated.", role });
 
@@ -1579,8 +1913,11 @@ app.post("/api/auth/logout", async (req, res) => {
   res.json({ status: "ok" });
 });
 
-// ALLOWED EMAILS ENDPOINTS
+// ALLOWED EMAILS ENDPOINTS (Admin-only)
 app.get("/api/allowed-emails", requireAuth, async (req, res) => {
+  if (res.locals.role !== "admin") {
+    return res.status(403).json({ status: "error", error: "Admin authorization required." });
+  }
   try {
     const { data } = await supabase
       .from("allowed_emails")
@@ -1604,14 +1941,49 @@ app.get("/api/allowed-emails", requireAuth, async (req, res) => {
 });
 
 app.post("/api/allowed-emails", requireAuth, async (req, res) => {
+  if (res.locals.role !== "admin") {
+    return res.status(403).json({ status: "error", error: "Admin authorization required." });
+  }
   const { email } = req.body;
   if (!email) return res.status(400).json({ status: "error", error: "Email is required." });
-  
-  const target = email.trim().toLowerCase();
+
+  const target = String(email).trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)) {
+    return res.status(400).json({ status: "error", error: "Please enter a valid email address." });
+  }
 
   try {
     if (!ALLOWED_EMAILS.includes(target)) {
-      await supabase.from("allowed_emails").insert({ email: target });
+      const { error: upsertErr } = await supabase
+        .from("allowed_emails")
+        .upsert({ email: target }, { onConflict: "email" });
+      if (upsertErr) {
+        // Fallback if unique constraint or conflict fails
+        const { data: existing } = await supabase.from("allowed_emails").select("email").eq("email", target).maybeSingle();
+        if (!existing) {
+          const { error: insertErr } = await supabase.from("allowed_emails").insert({ email: target });
+          if (insertErr) throw insertErr;
+        }
+      }
+
+      // Initialize dedicated workspace & default tags in user_* tables (non-blocking if SQL not run yet)
+      try {
+        await supabase
+          .from("user_workspaces")
+          .upsert({ user_email: target, status: "active", updated_at: new Date().toISOString() }, { onConflict: "user_email" });
+        const { data: existingTags } = await supabase
+          .from("user_campaign_tags")
+          .select("name")
+          .eq("user_email", target);
+        if (existingTags && existingTags.length === 0) {
+          const defaultTags = ['Product', 'Newsletter', 'Lifecycle', 'Win-back', 'Metric Campaign'];
+          await supabase
+            .from("user_campaign_tags")
+            .insert(defaultTags.map(name => ({ name, user_email: target })));
+        }
+      } catch (initErr) {
+        console.warn("Added user workspace pre-initialization skipped:", initErr);
+      }
     }
 
     const { data } = await supabase
@@ -1636,59 +2008,43 @@ app.post("/api/allowed-emails", requireAuth, async (req, res) => {
 });
 
 app.delete("/api/allowed-emails", requireAuth, async (req, res) => {
+  if (res.locals.role !== "admin") {
+    return res.status(403).json({ status: "error", error: "Admin authorization required." });
+  }
   const { email } = req.body;
   if (!email) return res.status(400).json({ status: "error", error: "Email is required." });
-  
-  const target = email.trim().toLowerCase();
-  
+
+  const target = String(email).trim().toLowerCase();
+
   if (ALLOWED_EMAILS.includes(target)) {
     return res.status(400).json({ status: "error", error: "Cannot remove primary configured emails." });
   }
 
   try {
-    // Completely wipe all user data across all tables where target email is used
+    // Wipe only dedicated Added User tables & auth/session records — never touch Admin's native tables
     await supabase.from("allowed_emails").delete().eq("email", target);
 
-    try {
-      await supabase.from("auth_tokens").delete().eq("email", target);
-    } catch (e) {
-      console.warn("Could not clean up auth_tokens for target:", target, e);
-    }
+    const cleanupTasks = [
+      () => supabase.from("auth_tokens").delete().eq("email", target),
+      () => supabase.from("sessions").delete().eq("email", target),
+      () => supabase.from("user_api_keys").delete().eq("email", target),
+      () => supabase.from("user_workspaces").delete().eq("user_email", target),
+      () => supabase.from("user_smtp_settings").delete().eq("user_email", target),
+      () => supabase.from("user_templates").delete().eq("user_email", target),
+      () => supabase.from("user_campaigns").delete().eq("user_email", target),
+      () => supabase.from("user_campaign_tags").delete().eq("user_email", target),
+      () => supabase.from("user_logs").delete().eq("user_email", target),
+      () => supabase.from("user_validation_logs").delete().eq("user_email", target),
+      () => supabase.from("user_api_usage").delete().eq("user_email", target),
+      () => supabase.from("user_notifications").delete().eq("user_email", target)
+    ];
 
-    try {
-      await supabase.from("sessions").delete().eq("email", target);
-    } catch (e) {
-      console.warn("Could not clean up sessions for target:", target, e);
-    }
-
-    try {
-      await supabase.from("smtp_settings").delete().eq("id", target);
-    } catch (e) {
-      console.warn("Could not clean up smtp_settings for target:", target, e);
-    }
-
-    try {
-      await supabase.from("user_api_keys").delete().eq("email", target);
-    } catch (e) {
-      console.warn("Could not clean up user_api_keys for target:", target, e);
-    }
-
-    try {
-      await supabase.from("logs").delete().eq("recipient", target);
-    } catch (e) {
-      console.warn("Could not clean up logs for target:", target, e);
-    }
-
-    try {
-      await supabase.from("notifications").delete().eq("recipientEmail", target);
-    } catch (e) {
-      console.warn("Could not clean up notifications for target:", target, e);
-    }
-
-    try {
-      await supabase.from("validation_logs").delete().eq("email", target);
-    } catch (e) {
-      console.warn("Could not clean up validation_logs for target:", target, e);
+    for (const runCleanup of cleanupTasks) {
+      try {
+        await runCleanup();
+      } catch (e) {
+        console.warn("Cleanup step skipped/warning for target:", target, e);
+      }
     }
 
     const { data } = await supabase

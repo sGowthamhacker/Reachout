@@ -43,7 +43,7 @@ interface Thread {
 import { SendLog } from '../types';
 import { supabase } from '../lib/supabase';
 
-export default function Messages({ fetchWithAuth, logs = [], smtpSettings, theme = 'dark' }: { fetchWithAuth?: (url: string, options?: RequestInit) => Promise<Response>, logs?: SendLog[], smtpSettings?: any, theme?: 'dark' | 'light' }) {
+export default function Messages({ fetchWithAuth, logs = [], smtpSettings, theme = 'dark', userEmail = '', userRole = 'admin' }: { fetchWithAuth?: (url: string, options?: RequestInit) => Promise<Response>, logs?: SendLog[], smtpSettings?: any, theme?: 'dark' | 'light', userEmail?: string, userRole?: 'admin' | 'user' }) {
   const [activeThread, setActiveThread] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [threads, setThreads] = useState<Thread[]>([]);
@@ -343,8 +343,16 @@ export default function Messages({ fetchWithAuth, logs = [], smtpSettings, theme
         }).sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime()));
 
         try {
-
-          await supabase.from('logs').insert(newLog);
+          const ownerEmail = (userEmail || smtpSettings?.gmailAddress || '').trim().toLowerCase();
+          const logsTable = userRole === 'user' ? 'user_logs' : 'logs';
+          const { error: logErr } = await supabase.from(logsTable).insert({
+            ...newLog,
+            sender: ownerEmail || undefined,
+            user_email: ownerEmail || undefined
+          });
+          if (logErr && userRole !== 'user') {
+            await supabase.from('logs').insert(newLog);
+          }
         } catch(e) {
           console.error("Failed to insert log", e);
         }

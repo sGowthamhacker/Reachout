@@ -57,6 +57,8 @@ export default function SettingsControl({
   const [primaryEmails, setPrimaryEmails] = useState<string[]>([]);
   const [addedEmails, setAddedEmails] = useState<string[]>([]);
   const [newEmail, setNewEmail] = useState('');
+  const [addedUserEmailInput, setAddedUserEmailInput] = useState('');
+  const [isAddingUser, setIsAddingUser] = useState(false);
   const [isLoadingEmails, setIsLoadingEmails] = useState(false);
   const [emailTab, setEmailTab] = useState<'primary' | 'added'>('primary');
 
@@ -68,9 +70,11 @@ export default function SettingsControl({
   const [isClearingKeys, setIsClearingKeys] = useState(false);
 
   useEffect(() => {
-    fetchAllowedEmails();
+    if (userRole === 'admin') {
+      fetchAllowedEmails();
+    }
     fetchUserApiKeys();
-  }, []);
+  }, [userRole]);
 
   const fetchUserApiKeys = async () => {
     setIsLoadingKeys(true);
@@ -161,32 +165,48 @@ export default function SettingsControl({
     }
   };
 
-  const handleAddEmail = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newEmail.trim() || !newEmail.includes('@')) {
+  const submitAuthorizedEmail = async (rawEmail: string, clearFn: () => void) => {
+    const trimmed = rawEmail.trim().toLowerCase();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
       addToast('Please enter a valid email address.', 'error');
       return;
     }
-    
+
+    setIsAddingUser(true);
     try {
       const res = await fetchWithAuth('/api/allowed-emails', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: newEmail.trim() })
+        body: JSON.stringify({ email: trimmed })
       });
-      
+
       const data = await res.json();
       if (res.ok) {
         if (data.primaryEmails) setPrimaryEmails(data.primaryEmails);
         if (data.addedEmails) setAddedEmails(data.addedEmails);
-        setNewEmail('');
-        addToast('Email added to allowed list.', 'success');
+        clearFn();
+        if (!data.primaryEmails?.includes(trimmed)) {
+          setEmailTab('added');
+        }
+        addToast('New user added with separate isolated workspace.', 'success');
       } else {
-        addToast(data.error || 'Failed to add email.', 'error');
+        addToast(data.error || 'Failed to add user email.', 'error');
       }
     } catch (err) {
       addToast('An error occurred.', 'error');
+    } finally {
+      setIsAddingUser(false);
     }
+  };
+
+  const handleAddEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitAuthorizedEmail(newEmail, () => setNewEmail(''));
+  };
+
+  const handleAddAddedUserEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitAuthorizedEmail(addedUserEmailInput, () => setAddedUserEmailInput(''));
   };
 
   const handleRemoveEmail = async (email: string) => {
@@ -904,7 +924,7 @@ export default function SettingsControl({
             );
           })()}
 
-          {activeSubTab === 'security' && (
+          {activeSubTab === 'security' && userRole === 'admin' && (
             <>
               {/* Security Status Card */}
               <div className={`p-4 sm:p-6 rounded-2xl border ${theme === 'light' ? 'bg-white border-slate-200' : 'bg-neutral-900 border-neutral-800'}`}>
@@ -946,15 +966,15 @@ export default function SettingsControl({
                   <User className="w-5 h-5 text-neutral-400" /> Authorized Login Emails
                 </h3>
                 <p className={`text-sm mb-6 ${theme === 'light' ? 'text-slate-600' : 'text-neutral-400'}`}>
-                  Users with these email addresses can login to CampSec using the OTP method.
+                  Users with these email addresses can login to CampSec using the OTP method. Each added user operates in their own isolated workspace and database scope.
                 </p>
-                
+
                 <form onSubmit={handleAddEmail} className="flex flex-col sm:flex-row gap-3 mb-6">
                   <input
                     type="email"
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
-                    placeholder="Enter email to authorize (e.g. admin@example.com)"
+                    placeholder="Enter email to authorize (e.g. user@example.com)"
                     className={`flex-1 px-4 py-2.5 rounded-xl border text-sm focus:outline-none ${
                       theme === 'light' 
                         ? 'bg-white border-slate-200 text-slate-800 placeholder:text-slate-400' 
@@ -963,7 +983,8 @@ export default function SettingsControl({
                   />
                   <button 
                     type="submit"
-                    className="px-5 py-2.5 bg-neutral-900 hover:bg-neutral-800 dark:bg-white dark:hover:bg-neutral-200 text-white dark:text-neutral-900 text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 sm:w-auto"
+                    disabled={isAddingUser}
+                    className="px-5 py-2.5 bg-neutral-900 hover:bg-neutral-800 dark:bg-white dark:hover:bg-neutral-200 text-white dark:text-neutral-900 text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 sm:w-auto disabled:opacity-60"
                   >
                     <Plus className="w-4 h-4" /> Add User
                   </button>
@@ -972,25 +993,59 @@ export default function SettingsControl({
                 <div className="flex items-center gap-2 mb-4 border-b pb-2 dark:border-neutral-800 border-slate-200">
                   <button
                     onClick={() => setEmailTab('primary')}
-                    className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
+                    className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors flex items-center gap-2 ${
                       emailTab === 'primary' 
                         ? theme === 'light' ? 'bg-slate-100 text-slate-900' : 'bg-neutral-800 text-white'
                         : theme === 'light' ? 'text-slate-500 hover:bg-slate-50' : 'text-neutral-400 hover:bg-neutral-800/50'
                     }`}
                   >
-                    Primary Emails
+                    <span>Primary Emails</span>
+                    <span className={`text-[11px] px-1.5 py-0.5 rounded-md font-mono ${theme === 'light' ? 'bg-slate-200 text-slate-700' : 'bg-neutral-700 text-neutral-200'}`}>
+                      {primaryEmails.length}
+                    </span>
                   </button>
                   <button
                     onClick={() => setEmailTab('added')}
-                    className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
+                    className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors flex items-center gap-2 ${
                       emailTab === 'added' 
                         ? theme === 'light' ? 'bg-slate-100 text-slate-900' : 'bg-neutral-800 text-white'
                         : theme === 'light' ? 'text-slate-500 hover:bg-slate-50' : 'text-neutral-400 hover:bg-neutral-800/50'
                     }`}
                   >
-                    Added Users
+                    <span>Added Users</span>
+                    <span className={`text-[11px] px-1.5 py-0.5 rounded-md font-mono ${theme === 'light' ? 'bg-slate-200 text-slate-700' : 'bg-neutral-700 text-neutral-200'}`}>
+                      {addedEmails.length}
+                    </span>
                   </button>
                 </div>
+
+                {emailTab === 'added' && (
+                  <form
+                    onSubmit={handleAddAddedUserEmail}
+                    className={`mb-4 p-3.5 rounded-xl border flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 ${
+                      theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-neutral-950/70 border-neutral-800'
+                    }`}
+                  >
+                    <input
+                      type="email"
+                      value={addedUserEmailInput}
+                      onChange={(e) => setAddedUserEmailInput(e.target.value)}
+                      placeholder="Add new user email directly to Added Users..."
+                      className={`flex-1 px-3.5 py-2 rounded-lg border text-sm focus:outline-none ${
+                        theme === 'light'
+                          ? 'bg-white border-slate-200 text-slate-800 placeholder:text-slate-400'
+                          : 'bg-neutral-900 border-neutral-800 text-white placeholder:text-neutral-500 focus:border-neutral-700'
+                      }`}
+                    />
+                    <button
+                      type="submit"
+                      disabled={isAddingUser}
+                      className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs sm:text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-60"
+                    >
+                      <Plus className="w-4 h-4" /> New User Add
+                    </button>
+                  </form>
+                )}
 
                 <div className={`rounded-xl border overflow-hidden ${theme === 'light' ? 'border-slate-200 bg-slate-50' : 'border-neutral-800 bg-neutral-950'}`}>
                   {isLoadingEmails ? (
@@ -1004,11 +1059,16 @@ export default function SettingsControl({
                       ))}
                       {emailTab === 'added' && addedEmails.map((email, idx) => (
                         <li key={`added-${idx}`} className="p-4 flex items-center justify-between gap-2">
-                          <span className="text-sm font-medium break-all">{email}</span>
+                          <div className="min-w-0">
+                            <span className="text-sm font-medium break-all">{email}</span>
+                            <span className="inline-block ml-2 text-[11px] text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                              Isolated Workspace
+                            </span>
+                          </div>
                           <button
                             onClick={() => handleRemoveEmail(email)}
                             className="p-1.5 shrink-0 rounded-lg text-red-500 hover:bg-red-500/10 transition-colors"
-                            title="Remove authorization"
+                            title="Remove authorization & user data"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -1018,7 +1078,7 @@ export default function SettingsControl({
                         <li className="p-4 text-sm text-center text-neutral-500">No primary emails found.</li>
                       )}
                       {emailTab === 'added' && addedEmails.length === 0 && (
-                        <li className="p-4 text-sm text-center text-neutral-500">No added emails found.</li>
+                        <li className="p-4 text-sm text-center text-neutral-500">No added users yet. Use the &quot;New User Add&quot; field above to add one.</li>
                       )}
                     </ul>
                   )}
@@ -1051,7 +1111,7 @@ export default function SettingsControl({
             </>
           )}
 
-          {activeSubTab === 'preferences' && (
+          {activeSubTab === 'preferences' && userRole === 'admin' && (
             <div className={`p-4 sm:p-6 rounded-2xl border ${theme === 'light' ? 'bg-white border-slate-200' : 'bg-neutral-900 border-neutral-800'}`}>
               <h3 className="text-lg font-bold mb-6">System Preferences</h3>
               

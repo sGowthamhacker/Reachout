@@ -30,6 +30,7 @@ export interface Campaign {
   id: string;
   name: string;
   subject: string;
+  body?: string;
   templateId: string;
   status: CampaignStatus;
   recipients: string[];
