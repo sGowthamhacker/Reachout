@@ -1611,8 +1611,8 @@ app.post("/api/auth/request-token", async (req, res) => {
   }
 
   try {
-    // 1. Generate a 6-digit token
-    const token = Math.floor(100000 + Math.random() * 900000).toString();
+    // 1. Generate a cryptographically secure 6-digit token
+    const token = crypto.randomInt(100000, 1000000).toString();
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString(); // 5 minutes
 
     // 2. Clear old tokens for this email
@@ -1633,7 +1633,7 @@ app.post("/api/auth/request-token", async (req, res) => {
       || profiles?.find((p: any) => ALLOWED_EMAILS.includes(String(p.user_email || p.id || "").toLowerCase()) && p.appPassword)
       || (profiles && profiles.length > 0 ? profiles[0] : null);
 
-    console.log(`Sending token ${token} to ${emailStr}`);
+    console.log(`Sending verification token to ${emailStr}`);
 
     if (!primary || !primary.appPassword) {
       return res.status(500).json({ 
@@ -1809,7 +1809,7 @@ app.post("/api/auth/request-token", async (req, res) => {
       `,
     });
 
-    res.json({ status: "ok", message: "Token sent to email.", debugToken: token });
+    res.json({ status: "ok", message: "Token sent to email." });
 
   } catch (error: any) {
     console.error("Token request error:", error);
@@ -1820,9 +1820,15 @@ app.post("/api/auth/request-token", async (req, res) => {
 app.post("/api/auth/verify-token", async (req, res) => {
   const { email, token, rememberMe } = req.body;
 
-  const emailStr = email ? email.trim().toLowerCase() : "";
+  const emailStr = typeof email === "string" ? email.trim().toLowerCase() : "";
+  const tokenStr = typeof token === "string" ? token.trim() : "";
+
   if (!(await isAllowedEmail(emailStr))) {
     return res.status(403).json({ status: "error", error: "Access restricted. This email is not on our authorized list." });
+  }
+
+  if (!/^\d{6}$/.test(tokenStr)) {
+    return res.status(400).json({ status: "error", error: "Please enter a valid 6-digit verification code." });
   }
 
   if (!checkRateLimit(emailStr, 10, 60 * 1000)) { 
@@ -1834,7 +1840,7 @@ app.post("/api/auth/verify-token", async (req, res) => {
       .from("auth_tokens")
       .select("*")
       .eq("email", emailStr)
-      .eq("token", token)
+      .eq("token", tokenStr)
       .eq("isUsed", false)
       .gt("expiresAt", new Date().toISOString())
       .maybeSingle();
@@ -1845,8 +1851,12 @@ app.post("/api/auth/verify-token", async (req, res) => {
       return res.status(401).json({ status: "error", error: "Invalid or expired token." });
     }
 
-    // Mark as used
-    await supabase.from("auth_tokens").update({ isUsed: true }).eq("id", tokenData.id);
+    // Mark as used atomically
+    await supabase
+      .from("auth_tokens")
+      .update({ isUsed: true })
+      .eq("id", tokenData.id)
+      .eq("isUsed", false);
 
     // Create a persistent session
     const duration = rememberMe ? 30 * 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;

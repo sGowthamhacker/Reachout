@@ -37,7 +37,6 @@ export default function Login({ onLogin, theme = 'dark', toggleTheme }: LoginPro
   const [rememberMe, setRememberMe] = useState(false);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [isSendingCode, setIsSendingCode] = useState(false);
-  const [debugToken, setDebugToken] = useState('');
   
   // Multiple Catpcha/Verification Strategy states
   const [captchaType, setCaptchaType] = useState<'slider' | 'checkbox' | 'math'>('slider');
@@ -195,9 +194,6 @@ export default function Login({ onLogin, theme = 'dark', toggleTheme }: LoginPro
       
       if (res.ok && data.status === 'ok') {
         addToast("Security verification code sent to your email address.", "success");
-        if (data.debugToken) {
-          setDebugToken(data.debugToken);
-        }
       } else {
         const errorMsg = data?.error || 'Failed to send verification code.';
         setError(errorMsg);
@@ -836,11 +832,14 @@ export default function Login({ onLogin, theme = 'dark', toggleTheme }: LoginPro
                     </label>
                     <OTPAnimationSequence
                       token={token}
-                      setToken={setToken}
+                      setToken={(nextToken) => {
+                        setToken(nextToken);
+                        if (error) setError(null);
+                      }}
                       isLoading={isLoading}
                       theme={theme}
                       isAuthenticating={isAuthenticating}
-                      debugToken={debugToken}
+                      hasError={Boolean(error)}
                       onComplete={() => {
                         const role = (window as any).__LOGIN_ROLE || 'user';
                         const em = (window as any).__LOGIN_EMAIL || email;
@@ -901,6 +900,8 @@ export default function Login({ onLogin, theme = 'dark', toggleTheme }: LoginPro
                       type="button"
                       onClick={() => {
                         setStep('email');
+                        setToken('');
+                        setError(null);
                         resetVerifications();
                       }}
                       className={`flex-1 text-xs font-bold uppercase tracking-wider py-3 px-4 rounded-xl transition-all cursor-pointer active:scale-[0.98] border ${
@@ -972,7 +973,7 @@ const OTPAnimationSequence = ({
   isLoading,
   theme,
   isAuthenticating,
-  debugToken,
+  hasError = false,
   onComplete
 }: {
   token: string;
@@ -980,7 +981,7 @@ const OTPAnimationSequence = ({
   isLoading: boolean;
   theme: 'light' | 'dark';
   isAuthenticating: boolean;
-  debugToken?: string;
+  hasError?: boolean;
   onComplete?: () => void;
 }) => {
   const [animState, setAnimState] = useState<OTPAnimStage>('idle');
@@ -1253,7 +1254,7 @@ const OTPAnimationSequence = ({
 
             const isWireLit = animState === 'wire';
             const isMatrixLit = animState === 'grid2x3' || isOrbiting;
-            const isWrongChar = debugToken ? (isFilled && debugToken[i] !== char) : false;
+            const isWrongChar = Boolean(hasError && isFilled && animState === 'idle');
 
             const boxBorderColor =
               isWireLit || isMatrixLit
